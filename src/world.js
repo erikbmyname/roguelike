@@ -1,6 +1,6 @@
 // World generation: an elevation map plus a moisture map decide the terrain of each tile.
-import { fractalNoise } from "./noise.js";
-import { makeRng, hash2 } from "./rng.js";
+import { fractalNoise } from "./noise.js?v=2";
+import { makeRng, hash2 } from "./rng.js?v=2";
 
 // Every terrain type the world can have. `walkable` decides if the player can stand there.
 export const TERRAIN = {

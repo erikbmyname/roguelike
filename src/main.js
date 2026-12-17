@@ -1,6 +1,7 @@
-import { generateWorld, terrainAt } from "./world.js";
-import { buildSprites, SPRITE_SIZE } from "./sprites.js";
-import { hashString } from "./rng.js";
+import { generateWorld, terrainAt } from "./world.js?v=2";
+import { buildSprites, SPRITE_SIZE } from "./sprites.js?v=2";
+import { hashString } from "./rng.js?v=2";
+import { BUILD } from "./build.js?v=2";
 
 const WORLD_W = 256;
 const WORLD_H = 256;
@@ -111,7 +112,7 @@ function render() {
   ctx.drawImage(sprites.player, px, py, tile, tile);
 
   const here = terrainAt(world, state.player.x, state.player.y);
-  hud.textContent = `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${here.name}   Turn ${state.turn}`;
+  hud.textContent = `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${here.name}   Turn ${state.turn}   Build ${BUILD}`;
   drawMinimapMarker();
 }
 

@@ -39,3 +39,10 @@ To add a terrain type: add it to `TERRAIN` in `world.js`, decide where it appear
 Settings → Pages → Build and deployment → Source: "Deploy from a branch", branch `main`, folder `/ (root)`.
 The site appears at `https://<user>.github.io/<repo>/`. Pages is free for public repositories;
 private repositories need a paid GitHub plan.
+
+## Build number
+
+The HUD shows `Build N`. Before committing a change, run `sh tools/bump-build.sh`: it bumps the
+number and adds `?v=N` to every script and stylesheet URL, so browsers load the new files
+instead of cached ones. GitHub Pages caches `index.html` for up to 10 minutes, so after a
+deploy a hard refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) may still be needed.
