@@ -1,8 +1,8 @@
-# Roguelike (working title)
+# Space Roguelike (working title)
 
-A browser roguelike in the spirit of Dwarf Fortress adventure mode, starting small:
-a generated world and a dwarf you walk around. Plain HTML + JavaScript modules,
-no build step, so it runs straight from GitHub Pages.
+A browser roguelike set in space, starting small: an endless generated star map and a
+ship you fly around it. Every sprite is 8x8 pixels and generated in code. Plain HTML +
+JavaScript modules, no build step, so it runs straight from GitHub Pages.
 
 ## Play
 
@@ -16,10 +16,10 @@ python3 -m http.server 8000
 (Opening the file directly with `file://` won't work, because browsers block ES modules there.)
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
-`+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new world.
+`+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
-The seed is in the URL (`?seed=...`), so the same link always gives the same world.
+The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy.
 
 ## How it works
 
@@ -27,23 +27,34 @@ The seed is in the URL (`?seed=...`), so the same link always gives the same wor
 | --- | --- |
 | `src/rng.js` | Seeded random numbers and coordinate hashing |
 | `src/noise.js` | Fractal value noise |
-| `src/world.js` | Terrain types and the infinite chunked world (see below) |
-| `src/sprites.js` | Builds every 8x8 sprite in code at startup: procedural terrain with 4 variants each, pixel-map creatures |
+| `src/world.js` | Tile types, star systems and the infinite chunked star map (see below) |
+| `src/sprites.js` | Builds every 8x8 sprite in code at startup: procedural space tiles with variants, and the ship in 8 facings (2 drawn, 6 rotated) |
 | `src/main.js` | Game state, input, camera, rendering, minimap, message log |
 | `src/build.js` | Build number shown in the HUD |
 
-## The world is infinite
+## The star map is infinite
 
-Terrain is a pure function of `(seed, x, y)`: continent-scale noise decides land and ocean,
-detail noise adds coasts, hills and peaks, and moisture noise picks deserts, forests and marshes.
-The world is split into 32x32-tile chunks that are generated when they come into view and
+Every tile is a pure function of `(seed, x, y)`, in layers:
+
+1. **Star systems.** Space is cut into 64x64-tile cells. About 45% of cells hold a system,
+   seeded from the cell's coordinates: a star (yellow, red, blue or white), 1 to 5 planets
+   (rocky, ice, volcanic, gas giant) on orbits around it, sometimes a station, and a name.
+2. **Asteroid fields.** A slow noise mask marks where fields are; a fast one places rocks
+   (impassable) among debris (passable).
+3. **Nebulas.** Crimson and azure clouds whose density fades in at the edges.
+4. **Empty space**, with background stars that twinkle.
+
+The map is split into 32x32-tile chunks that are generated when they come into view and
 dropped when they're more than one chunk past the edge of the screen. Coming back rebuilds a
 chunk identically from the seed. Only tiles the player changes (`world.setTerrain`) are stored
-permanently, in `world.changes`, so memory stays flat however far you walk. The HUD shows how
+permanently, in `world.changes`, so memory stays flat however far you fly. The HUD shows how
 many chunks are loaded.
 
-To add a terrain type: add it to `TERRAIN` in `world.js`, decide where it appears in
-`pickTerrain`, and add a painter for it in `terrainPainters` in `sprites.js`.
+Planets and stations can be flown onto, which shows a message; landing and docking come later.
+
+To add a tile type: add it to `TERRAIN` in `world.js`, decide where it appears in
+`generateTile` / `generateBackground` or `systemInCell`, and add a painter for it in
+`terrainPainters` in `sprites.js`.
 
 ## Hosting on GitHub Pages
 

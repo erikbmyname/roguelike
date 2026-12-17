@@ -1,7 +1,7 @@
-import { World, generateTile, CHUNK_SIZE } from "./world.js?v=3";
-import { buildSprites, SPRITE_SIZE } from "./sprites.js?v=3";
-import { hashString } from "./rng.js?v=3";
-import { BUILD } from "./build.js?v=3";
+import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=4";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=4";
+import { hashString } from "./rng.js?v=4";
+import { BUILD } from "./build.js?v=4";
 
 // Minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the player, one pixel per
 // MINIMAP_STEP tiles. It samples the noise directly, so it never loads chunks.
@@ -19,6 +19,8 @@ const state = {
   world: null,
   sprites: null,
   player: { x: 0, y: 0 },
+  facing: 0, // ship sprite, 0 = north, clockwise in 45° steps
+  twinkle: 0, // animation frame for background stars
   turn: 0,
   zoom: 4, // screen pixels per sprite pixel
   showMinimap: true,
@@ -40,11 +42,22 @@ function newWorld(seedText) {
   url.searchParams.set("seed", seedText);
   history.replaceState(null, "", url);
   minimapBase = null;
-  message(`A new world takes shape (seed "${seedText}").`);
+  state.system = state.world.systemNear(state.player.x, state.player.y);
+  message(`A new galaxy takes shape (seed "${seedText}").`);
   render();
 }
 
+// Adds a line to the log. Repeats of the last line become "... (x3)" instead of new lines.
+let lastMessage = null;
+let repeatCount = 1;
 function message(text) {
+  if (text === lastMessage && log.firstChild) {
+    repeatCount++;
+    log.firstChild.textContent = `${text} (x${repeatCount})`;
+    return;
+  }
+  lastMessage = text;
+  repeatCount = 1;
   const line = document.createElement("div");
   line.textContent = text;
   log.prepend(line);
@@ -54,20 +67,43 @@ function message(text) {
 // Returns true if the player moved. `quiet` skips the "blocked" message.
 function tryMove(dx, dy, quiet = false) {
   if (dx === 0 && dy === 0) return false;
+  state.facing = facingFor(dx, dy);
   const nx = state.player.x + dx;
   const ny = state.player.y + dy;
   const t = state.world.terrainAt(nx, ny);
   if (!t.walkable) {
-    if (!quiet) message(`${t.name} blocks your way.`);
+    if (!quiet) {
+      message(t === TERRAIN.STAR ? "Your hull alarms blare. Flying into a star would be fatal." : `An ${t.name.toLowerCase()} blocks your way.`);
+      render();
+    }
     return false;
   }
   const before = state.world.terrainAt(state.player.x, state.player.y);
   state.player.x = nx;
   state.player.y = ny;
   state.turn++;
-  if (t !== before) message(`You enter ${t.name.toLowerCase()}.`);
+  announce(before, t);
   render();
   return true;
+}
+
+// Messages for flying into a new kind of space, or into or out of a star system.
+function announce(before, t) {
+  const system = state.world.systemNear(state.player.x, state.player.y);
+  if (system !== state.system) {
+    if (state.system) message(`You leave the ${state.system.name} system.`);
+    if (system) {
+      const star = ["yellow", "red", "blue", "white"][system.starVariant];
+      const n = system.planets.length;
+      message(`You enter the ${system.name} system: a ${star} star with ${n} planet${n === 1 ? "" : "s"}.`);
+    }
+    state.system = system;
+  }
+  if (t === before) return;
+  const where = system ? ` of ${system.name}` : "";
+  if (t === TERRAIN.STATION) message(`You dock at a space station${where}. Docking comes later.`);
+  else if (t.id >= TERRAIN.PLANET_ROCK.id && t.id <= TERRAIN.GAS_GIANT.id) message(`You enter orbit around a ${t.name.toLowerCase()}${where}. Landing comes later.`);
+  else if (t !== TERRAIN.SPACE && t.name !== before.name) message(`You fly into ${t.name.toLowerCase()}.`);
 }
 
 // Diagonal steps slide along a wall when the diagonal itself is blocked.
@@ -103,14 +139,17 @@ function render() {
     for (let sx = 0; sx < cols; sx++) {
       const wx = camX + sx;
       const wy = camY + sy;
-      const [id, variant] = world.tileAt(wx, wy);
-      const sprite = sprites.terrain[id][variant];
+      const [id, variant, behind] = world.tileAt(wx, wy);
+      if (behind) ctx.drawImage(sprites.terrain[behind[0]][behind[1]], offX + sx * tile, offY + sy * tile, tile, tile);
+      // About a quarter of empty-space tiles swap to their twinkle frame each beat.
+      const twinkles = id === TERRAIN.SPACE.id && ((wx * 7 + wy * 13 + state.twinkle) & 3) === 0;
+      const sprite = twinkles ? sprites.twinkle[variant] : sprites.terrain[id][variant];
       ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
     }
   }
   const px = offX + (state.player.x - camX) * tile;
   const py = offY + (state.player.y - camY) * tile;
-  ctx.drawImage(sprites.player, px, py, tile, tile);
+  ctx.drawImage(sprites.ship[state.facing], px, py, tile, tile);
 
   // Keep the chunks on screen plus a one-chunk margin; forget everything else.
   const keepRadius = Math.ceil(Math.max(cols, rows) / 2 / CHUNK_SIZE) + 1;
@@ -118,43 +157,54 @@ function render() {
 
   const here = world.terrainAt(state.player.x, state.player.y);
   hud.textContent =
-    `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${here.name}   Turn ${state.turn}\n` +
+    `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${state.system ? state.system.name + " system · " : ""}${here.name}   Turn ${state.turn}\n` +
     `Chunks in memory: ${world.chunks.size}   Build ${BUILD}`;
   drawMinimapMarker();
 }
 
-// Minimap: coloured by the average colour of each terrain sprite. Redrawn around the
-// player whenever they wander a quarter of the way to its edge.
+// Minimap: a dim map of nebulas and asteroid fields, with a dot for every star system.
+// Redrawn around the player whenever they fly a quarter of the way to its edge.
 let minimapBase = null;
 let minimapCenter = null;
-let terrainColors = null;
 
-function averageColors(sprites) {
-  return sprites.terrain.map((variants) => {
-    const c = variants[0].getContext("2d").getImageData(0, 0, SPRITE_SIZE, SPRITE_SIZE).data;
-    let r = 0, g = 0, b = 0;
-    for (let i = 0; i < c.length; i += 4) { r += c[i]; g += c[i + 1]; b += c[i + 2]; }
-    const n = c.length / 4;
-    return [r / n, g / n, b / n];
-  });
-}
+const MINIMAP_COLORS = {
+  [TERRAIN.SPACE.id]: [6, 7, 14],
+  [TERRAIN.NEBULA_RED.id]: [70, 20, 50],
+  [TERRAIN.NEBULA_BLUE.id]: [20, 50, 90],
+  [TERRAIN.DUST.id]: [26, 23, 20],
+  [TERRAIN.ASTEROID.id]: [70, 62, 54],
+};
+const MINIMAP_STAR_COLORS = [[255, 224, 102], [255, 106, 61], [143, 196, 255], [240, 240, 255]];
 
 function drawMinimap() {
-  const { world, sprites, player } = state;
-  terrainColors = averageColors(sprites);
+  const { world, player } = state;
   const size = MINIMAP_SPAN / MINIMAP_STEP;
   minimapCenter = { x: player.x, y: player.y };
   minimap.width = minimap.height = size;
   const img = minimap.getContext("2d").createImageData(size, size);
   const x0 = player.x - MINIMAP_SPAN / 2;
   const y0 = player.y - MINIMAP_SPAN / 2;
+  const put = (px, py, [r, g, b]) => {
+    if (px < 0 || py < 0 || px >= size || py >= size) return;
+    img.data.set([r, g, b, 255], (py * size + px) * 4);
+  };
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
       const wx = x0 + px * MINIMAP_STEP;
       const wy = y0 + py * MINIMAP_STEP;
-      const id = world.changes.get(wx + "," + wy) ?? generateTile(world.seed, wx, wy);
-      const [r, g, b] = terrainColors[id];
-      img.data.set([r, g, b, 255], (py * size + px) * 4);
+      const id = world.changes.get(wx + "," + wy) ?? generateTile(world.seed, wx, wy)[0];
+      put(px, py, MINIMAP_COLORS[id] ?? MINIMAP_COLORS[TERRAIN.SPACE.id]);
+    }
+  }
+  // Star systems as small coloured dots.
+  for (let cy = Math.floor(y0 / SYSTEM_CELL); cy <= Math.floor((y0 + MINIMAP_SPAN) / SYSTEM_CELL); cy++) {
+    for (let cx = Math.floor(x0 / SYSTEM_CELL); cx <= Math.floor((x0 + MINIMAP_SPAN) / SYSTEM_CELL); cx++) {
+      const s = systemInCell(world.seed, cx, cy);
+      if (!s) continue;
+      const px = Math.floor((s.x - x0) / MINIMAP_STEP);
+      const py = Math.floor((s.y - y0) / MINIMAP_STEP);
+      const c = MINIMAP_STAR_COLORS[s.starVariant];
+      put(px, py, c); put(px + 1, py, c); put(px, py + 1, c); put(px + 1, py + 1, c);
     }
   }
   minimapBase = img;
@@ -173,7 +223,7 @@ function drawMinimapMarker() {
   const size = MINIMAP_SPAN / MINIMAP_STEP;
   const mx = Math.floor((player.x - minimapCenter.x) / MINIMAP_STEP + size / 2);
   const my = Math.floor((player.y - minimapCenter.y) / MINIMAP_STEP + size / 2);
-  mctx.fillStyle = "#ff3030";
+  mctx.fillStyle = "#40ff80";
   mctx.fillRect(mx - 1, my - 1, 3, 3);
 }
 
@@ -254,6 +304,8 @@ canvas.addEventListener("pointerdown", (e) => {
 document.getElementById("new-world").addEventListener("click", () => newWorld(Math.random().toString(36).slice(2, 8)));
 
 window.addEventListener("resize", resize);
+// Background stars twinkle: flip the animation frame a couple of times a second.
+setInterval(() => { state.twinkle = (state.twinkle + 1) & 3; render(); }, 600);
 newWorld(seedFromUrl());
 resize();
 
