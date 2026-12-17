@@ -36,9 +36,13 @@ The seed is in the URL (`?seed=...`), so the same link always gives the same gal
 
 Every tile is a pure function of `(seed, x, y)`, in layers:
 
-1. **Star systems.** Space is cut into 64x64-tile cells. About 45% of cells hold a system,
-   seeded from the cell's coordinates: a star (yellow, red, blue or white), 1 to 5 planets
+1. **Star systems.** Space is cut into 96x96-tile cells. About 60% of cells hold a system,
+   seeded from the cell's coordinates: a star (yellow, red, blue or white) that is a dwarf
+   (1 tile, 8x8 px), normal (2x2 tiles, 16x16 px) or giant (4x4 tiles, 32x32 px), planets
    (rocky, ice, volcanic, gas giant) on orbits around it, sometimes a station, and a name.
+   Bigger stars get more planets on wider orbits, so their border is bigger: roughly 10, 15
+   and 22 tiles in radius on average. Each system is drawn with a faint glow and a dashed
+   border ring in its star's colour, and the ring brightens while you're inside.
 2. **Asteroid fields.** A slow noise mask marks where fields are; a fast one places rocks
    (impassable) among debris (passable).
 3. **Nebulas.** Crimson and azure clouds whose density fades in at the edges.

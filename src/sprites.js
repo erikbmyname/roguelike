@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=4";
-import { makeRng } from "./rng.js?v=4";
+import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=5";
+import { makeRng } from "./rng.js?v=5";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -12,14 +12,15 @@ function hex(c) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-// A tiny 8x8 pixel buffer with helpers.
+// A small pixel buffer with helpers. 8x8 unless a size is given (big stars use 16 or 32).
 class Pixels {
-  constructor() {
-    this.data = new Array(SPRITE_SIZE * SPRITE_SIZE).fill(null);
+  constructor(size = SPRITE_SIZE) {
+    this.size = size;
+    this.data = new Array(size * size).fill(null);
   }
   set(x, y, color) {
-    if (x < 0 || y < 0 || x >= SPRITE_SIZE || y >= SPRITE_SIZE) return;
-    this.data[y * SPRITE_SIZE + x] = color;
+    if (x < 0 || y < 0 || x >= this.size || y >= this.size) return;
+    this.data[y * this.size + x] = color;
   }
   fill(color) {
     this.data.fill(color);
@@ -34,9 +35,9 @@ class Pixels {
   }
   toCanvas() {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = SPRITE_SIZE;
+    canvas.width = canvas.height = this.size;
     const ctx = canvas.getContext("2d");
-    const img = ctx.createImageData(SPRITE_SIZE, SPRITE_SIZE);
+    const img = ctx.createImageData(this.size, this.size);
     this.data.forEach((c, i) => {
       if (!c) return;
       const [r, g, b] = hex(c);
@@ -119,24 +120,6 @@ const terrainPainters = {
     for (let i = 0; i < 2; i++) p.set(2 + Math.floor(rng() * 4), 2 + Math.floor(rng() * 4), "#3a322b");
     return p;
   },
-  [TERRAIN.STAR.id](rng, v) {
-    const palettes = [
-      ["#fffbe0", "#ffe066", "#ff9d2e"], // yellow
-      ["#ffd0b0", "#ff6a3d", "#b8281c"], // red
-      ["#f0f6ff", "#8fc4ff", "#3d6bff"], // blue
-      ["#ffffff", "#e8eef8", "#aab4c8"], // white
-    ];
-    const [core, mid, edge] = palettes[v];
-    const p = new Pixels();
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      const d = Math.hypot(x - 3.5, y - 3.5);
-      if (d < 1.6) p.set(x, y, core);
-      else if (d < 2.7) p.set(x, y, mid);
-      else if (d < 3.6) p.set(x, y, edge);
-      else if (d < 4.4 && rng() < 0.35) p.set(x, y, edge); // flares
-    }
-    return p;
-  },
   [TERRAIN.PLANET_ROCK.id](rng, v) {
     const p = new Pixels(); // transparent: drawn over the background
     const tints = [["#c49a6c", "#9a7048", "#5a3e26"], ["#a8a8a0", "#7a7a72", "#44443e"], ["#c4785a", "#94503a", "#56281c"], ["#8aa070", "#617550", "#36422c"]][v];
@@ -172,6 +155,59 @@ const terrainPainters = {
     return p;
   },
 };
+
+// --- Stars --------------------------------------------------------------------------
+
+const STAR_PALETTES = [
+  ["#fffbe0", "#ffe066", "#ff9d2e", "#c8641a"], // yellow
+  ["#ffd0b0", "#ff6a3d", "#b8281c", "#7a1410"], // red
+  ["#f0f6ff", "#8fc4ff", "#3d6bff", "#2440b0"], // blue
+  ["#ffffff", "#e8eef8", "#aab4c8", "#7a8498"], // white
+];
+
+// A star `size` pixels across (8, 16 or 32): a glowing disc with a mottled surface,
+// a few sunspots on the bigger ones, and flares around the rim.
+function paintStar(rng, color, size) {
+  const [core, mid, edge, spot] = STAR_PALETTES[color];
+  const p = new Pixels(size);
+  const c = size / 2 - 0.5;
+  const R = size === 8 ? 3.6 : size * 0.4;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const d = Math.hypot(x - c, y - c) / R;
+    const n = rng();
+    if (d < 0.45) p.set(x, y, n < 0.15 ? mid : core);
+    else if (d < 0.75) p.set(x, y, n < 0.2 ? (n < 0.1 ? core : edge) : mid);
+    else if (d < 1) p.set(x, y, n < 0.2 ? mid : edge);
+    else if (d < 1.25 && n < 0.3 - (d - 1)) p.set(x, y, edge); // flares
+  }
+  for (let i = 0; i < (size / 8 - 1) * 2; i++) {
+    const a = rng() * Math.PI * 2, r = rng() * R * 0.6;
+    const sx = Math.round(c + Math.cos(a) * r), sy = Math.round(c + Math.sin(a) * r);
+    p.set(sx, sy, spot);
+    if (size === 32) { p.set(sx + 1, sy, spot); p.set(sx, sy + 1, spot); }
+  }
+  return p;
+}
+
+// Star sprites indexed by the star tile's variant: colour | sizeCode << 2 | piece << 4.
+// Big stars are painted whole and then cut into 8x8 pieces, one per tile.
+function buildStars(seed) {
+  const sprites = [];
+  for (let sizeCode = 0; sizeCode < 3; sizeCode++) {
+    const n = 1 << sizeCode;
+    for (let color = 0; color < 4; color++) {
+      const whole = paintStar(makeRng(seed + 31 * (sizeCode * 4 + color)), color, n * SPRITE_SIZE).toCanvas();
+      for (let piece = 0; piece < n * n; piece++) {
+        const tile = document.createElement("canvas");
+        tile.width = tile.height = SPRITE_SIZE;
+        const px = (piece % n) * SPRITE_SIZE, py = Math.floor(piece / n) * SPRITE_SIZE;
+        tile.getContext("2d").drawImage(whole, px, py, SPRITE_SIZE, SPRITE_SIZE, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
+        sprites[color | (sizeCode << 2) | (piece << 4)] = tile;
+      }
+    }
+  }
+  return sprites;
+}
 
 // --- The player's ship --------------------------------------------------------------
 
@@ -229,6 +265,7 @@ function buildShip() {
 // Returns { terrain: [[variant canvases] per terrain id], twinkle: [canvases for SPACE], ship: [8 facings] }.
 export function buildSprites(seed) {
   const terrain = TERRAIN_BY_ID.map((t) => {
+    if (t === TERRAIN.STAR) return buildStars(seed);
     const rng = makeRng(seed + t.id * 7919);
     return Array.from({ length: t.variants ?? VARIANTS }, (_, v) => terrainPainters[t.id](rng, v).toCanvas());
   });

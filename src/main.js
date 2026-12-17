@@ -1,7 +1,7 @@
-import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=4";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=4";
-import { hashString } from "./rng.js?v=4";
-import { BUILD } from "./build.js?v=4";
+import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=5";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=5";
+import { hashString } from "./rng.js?v=5";
+import { BUILD } from "./build.js?v=5";
 
 // Minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the player, one pixel per
 // MINIMAP_STEP tiles. It samples the noise directly, so it never loads chunks.
@@ -94,8 +94,9 @@ function announce(before, t) {
     if (state.system) message(`You leave the ${state.system.name} system.`);
     if (system) {
       const star = ["yellow", "red", "blue", "white"][system.starVariant];
+      const size = ["dwarf", "", "giant"][system.sizeCode];
       const n = system.planets.length;
-      message(`You enter the ${system.name} system: a ${star} star with ${n} planet${n === 1 ? "" : "s"}.`);
+      message(`You cross into the ${system.name} system: a ${star} ${size ? size + " " : ""}star with ${n} planet${n === 1 ? "" : "s"}.`);
     }
     state.system = system;
   }
@@ -147,6 +148,8 @@ function render() {
       ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
     }
   }
+  drawSystemBorders(camX, camY, cols, rows, tile, offX, offY);
+
   const px = offX + (state.player.x - camX) * tile;
   const py = offY + (state.player.y - camY) * tile;
   ctx.drawImage(sprites.ship[state.facing], px, py, tile, tile);
@@ -162,10 +165,48 @@ function render() {
   drawMinimapMarker();
 }
 
+// Each star system gets a faint glow and a dashed border ring in its star's colour.
+// The ring is drawn exactly where `world.systemNear` starts counting you as inside.
+const BORDER_COLORS = ["255, 224, 102", "255, 106, 61", "143, 196, 255", "220, 228, 240"];
+
+function forEachSystem(x0, y0, w, h, fn) {
+  for (let cy = Math.floor(y0 / SYSTEM_CELL); cy <= Math.floor((y0 + h) / SYSTEM_CELL); cy++) {
+    for (let cx = Math.floor(x0 / SYSTEM_CELL); cx <= Math.floor((x0 + w) / SYSTEM_CELL); cx++) {
+      const s = systemInCell(state.world.seed, cx, cy);
+      if (s) fn(s);
+    }
+  }
+}
+
+function drawSystemBorders(camX, camY, cols, rows, tile, offX, offY) {
+  const pad = 30; // biggest system radius, so rings just off screen still get drawn
+  forEachSystem(camX - pad, camY - pad, cols + pad * 2, rows + pad * 2, (s) => {
+    const x = offX + (s.x - camX) * tile;
+    const y = offY + (s.y - camY) * tile;
+    const r = s.radius * tile;
+    const rgb = BORDER_COLORS[s.starVariant];
+    const inside = s === state.system;
+    ctx.save();
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+    glow.addColorStop(0, `rgba(${rgb}, ${inside ? 0.14 : 0.1})`);
+    glow.addColorStop(1, `rgba(${rgb}, 0.02)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(${rgb}, ${inside ? 0.75 : 0.45})`;
+    ctx.lineWidth = state.zoom;
+    ctx.setLineDash([tile * 0.6, tile * 0.6]);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
 // Minimap: a dim map of nebulas and asteroid fields, with a dot for every star system.
 // Redrawn around the player whenever they fly a quarter of the way to its edge.
 let minimapBase = null;
 let minimapCenter = null;
+let minimapSystems = [];
 
 const MINIMAP_COLORS = {
   [TERRAIN.SPACE.id]: [6, 7, 14],
@@ -196,17 +237,16 @@ function drawMinimap() {
       put(px, py, MINIMAP_COLORS[id] ?? MINIMAP_COLORS[TERRAIN.SPACE.id]);
     }
   }
-  // Star systems as small coloured dots.
-  for (let cy = Math.floor(y0 / SYSTEM_CELL); cy <= Math.floor((y0 + MINIMAP_SPAN) / SYSTEM_CELL); cy++) {
-    for (let cx = Math.floor(x0 / SYSTEM_CELL); cx <= Math.floor((x0 + MINIMAP_SPAN) / SYSTEM_CELL); cx++) {
-      const s = systemInCell(world.seed, cx, cy);
-      if (!s) continue;
-      const px = Math.floor((s.x - x0) / MINIMAP_STEP);
-      const py = Math.floor((s.y - y0) / MINIMAP_STEP);
-      const c = MINIMAP_STAR_COLORS[s.starVariant];
-      put(px, py, c); put(px + 1, py, c); put(px, py + 1, c); put(px + 1, py + 1, c);
-    }
-  }
+  // Star systems as coloured dots, bigger for bigger stars, with their border rings.
+  minimapSystems = [];
+  forEachSystem(x0, y0, MINIMAP_SPAN, MINIMAP_SPAN, (s) => {
+    const px = Math.floor((s.x - x0) / MINIMAP_STEP);
+    const py = Math.floor((s.y - y0) / MINIMAP_STEP);
+    const c = MINIMAP_STAR_COLORS[s.starVariant];
+    const d = s.sizeCode === 2 ? 3 : 2;
+    for (let j = 0; j < d; j++) for (let i = 0; i < d; i++) put(px + i - (d >> 1), py + j - (d >> 1), c);
+    minimapSystems.push({ x: s.x - x0, y: s.y - y0, r: s.radius, rgb: BORDER_COLORS[s.starVariant] });
+  });
   minimapBase = img;
 }
 
@@ -220,6 +260,13 @@ function drawMinimapMarker() {
   }
   const mctx = minimap.getContext("2d");
   mctx.putImageData(minimapBase, 0, 0);
+  for (const sys of minimapSystems) {
+    mctx.strokeStyle = `rgba(${sys.rgb}, 0.5)`;
+    mctx.lineWidth = 1;
+    mctx.beginPath();
+    mctx.arc(sys.x / MINIMAP_STEP, sys.y / MINIMAP_STEP, sys.r / MINIMAP_STEP, 0, Math.PI * 2);
+    mctx.stroke();
+  }
   const size = MINIMAP_SPAN / MINIMAP_STEP;
   const mx = Math.floor((player.x - minimapCenter.x) / MINIMAP_STEP + size / 2);
   const my = Math.floor((player.y - minimapCenter.y) / MINIMAP_STEP + size / 2);

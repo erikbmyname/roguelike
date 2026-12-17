@@ -7,12 +7,13 @@
 //
 // Layers, from top to bottom:
 //   1. Star systems: space is divided into SYSTEM_CELL x SYSTEM_CELL cells; some cells hold
-//      a system (a star with planets and maybe a station), seeded from the cell coordinates.
+//      a system (a 1x1, 2x2 or 4x4-tile star with planets and maybe a station), seeded from
+//      the cell coordinates. A system's border radius grows with its star.
 //   2. Asteroid fields: a slow noise mask decides where fields are, a fast one places rocks.
 //   3. Nebulas: soft clouds of coloured gas.
 //   4. Empty space with background stars.
-import { fractalNoise } from "./noise.js?v=4";
-import { makeRng, hash2 } from "./rng.js?v=4";
+import { fractalNoise } from "./noise.js?v=5";
+import { makeRng, hash2 } from "./rng.js?v=5";
 
 // Every tile type. `walkable` decides if the ship can fly through it. `object` tiles
 // (stars, planets, stations) are drawn on top of the space background behind them.
@@ -35,7 +36,7 @@ export const PLANET_TYPES = [TERRAIN.PLANET_ROCK, TERRAIN.PLANET_ICE, TERRAIN.PL
 export const STAR_COLORS = ["yellow", "red", "blue", "white"]; // star sprite variants 0..3
 
 export const CHUNK_SIZE = 32;
-export const SYSTEM_CELL = 64;
+export const SYSTEM_CELL = 96;
 
 // --- Star systems ----------------------------------------------------------------
 
@@ -60,36 +61,57 @@ export function systemInCell(seed, cx, cy) {
   if (systemCache.size > 4000) systemCache.clear();
 
   let system = null;
-  if (hash2(cx, cy, seed ^ 0x5157e) < 0.45) {
+  if (hash2(cx, cy, seed ^ 0x5157e) < 0.6) {
     const rng = makeRng(Math.floor(hash2(cx, cy, seed ^ 0xabc) * 4294967296));
+    // Star size in tiles: 1 (8x8 px), 2 (16x16 px) or 4 (32x32 px). Bigger stars have
+    // wider orbits and so a bigger system border.
+    const sizeRoll = rng();
+    const sizeCode = sizeRoll < 0.5 ? 0 : sizeRoll < 0.85 ? 1 : 2;
+    const size = 1 << sizeCode;
+    const maxRadius = [14, 21, 29][sizeCode];
     // Keep the whole system inside its cell so a tile only ever has to check one cell.
-    const margin = 16;
+    const margin = 30;
     const x = cx * SYSTEM_CELL + margin + Math.floor(rng() * (SYSTEM_CELL - margin * 2));
     const y = cy * SYSTEM_CELL + margin + Math.floor(rng() * (SYSTEM_CELL - margin * 2));
-    const starVariant = Math.floor(rng() * STAR_COLORS.length);
+    // Continuous centre point, in tiles. A 1-tile star sits in tile (x, y); a 2- or 4-tile
+    // star's centre is the corner at (x, y) with tiles spread evenly around it.
+    const centerX = size === 1 ? x + 0.5 : x;
+    const centerY = size === 1 ? y + 0.5 : y;
+    const color = Math.floor(rng() * STAR_COLORS.length);
     const objects = new Map(); // "x,y" -> [terrain id, variant]
-    objects.set(x + "," + y, [TERRAIN.STAR.id, starVariant]);
+    const x0 = Math.floor(centerX - size / 2);
+    const y0 = Math.floor(centerY - size / 2);
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        // Star variant packs colour (2 bits), size code (2 bits) and which piece of the
+        // big sprite this tile shows (4 bits).
+        objects.set(x0 + i + "," + (y0 + j), [TERRAIN.STAR.id, color | (sizeCode << 2) | ((j * size + i) << 4)]);
+      }
+    }
 
     const planets = [];
-    let orbit = 3;
-    const count = 1 + Math.floor(rng() * 5);
-    for (let i = 0; i < count && orbit <= 13; i++) {
+    const spread = 1 + sizeCode * 0.5;
+    let orbit = size / 2 + 2.5;
+    const count = 1 + Math.floor(rng() * (4 + sizeCode * 2));
+    for (let i = 0; i < count && orbit <= maxRadius - 2; i++) {
       const angle = rng() * Math.PI * 2;
-      const px = x + Math.round(Math.cos(angle) * orbit);
-      const py = y + Math.round(Math.sin(angle) * orbit);
+      const px = Math.floor(centerX + Math.cos(angle) * orbit);
+      const py = Math.floor(centerY + Math.sin(angle) * orbit);
       const type = PLANET_TYPES[Math.floor(rng() * PLANET_TYPES.length)];
       if (!objects.has(px + "," + py)) {
         objects.set(px + "," + py, [type.id, Math.floor(rng() * 4)]);
-        planets.push({ x: px, y: py, type });
+        planets.push({ x: px, y: py, type, orbit });
       }
-      orbit += 2 + Math.floor(rng() * 2);
+      orbit += (2 + rng() * 1.5) * spread;
     }
     if (planets.length && rng() < 0.5) {
       const p = planets[Math.floor(rng() * planets.length)];
       const sx = p.x + (rng() < 0.5 ? 1 : -1);
       if (!objects.has(sx + "," + p.y)) objects.set(sx + "," + p.y, [TERRAIN.STATION.id, Math.floor(rng() * 4)]);
     }
-    system = { x, y, radius: orbit + 1, name: systemName(rng), starVariant, planets, objects };
+    const outer = planets.length ? Math.max(...planets.map((p) => p.orbit)) : orbit;
+    const radius = Math.min(maxRadius, Math.max(outer + 2.5, [6, 9, 14][sizeCode]));
+    system = { x: centerX, y: centerY, size, sizeCode, radius, name: systemName(rng), starVariant: color, planets, objects };
   }
   systemCache.set(key, system);
   return system;
@@ -110,7 +132,7 @@ export function generateTile(seed, x, y) {
 // The space behind any object: nebula, asteroid field or empty space.
 export function generateBackground(seed, x, y, system = systemAt(seed, x, y)) {
   const variant = Math.floor(hash2(x, y, seed + 7) * 4);
-  const inSystem = system && Math.hypot(x - system.x, y - system.y) <= system.radius;
+  const inSystem = system && Math.hypot(x + 0.5 - system.x, y + 0.5 - system.y) <= system.radius;
 
   if (!inSystem) {
     const field = fractalNoise(x, y, seed ^ 0xa57, { scale: 160, octaves: 3 });
@@ -191,7 +213,7 @@ export class World {
   // The star system whose space (x, y) is in, or null.
   systemNear(x, y) {
     const s = systemAt(this.seed, x, y);
-    return s && Math.hypot(x - s.x, y - s.y) <= s.radius ? s : null;
+    return s && Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) <= s.radius ? s : null;
   }
 
   // Change a tile permanently. Survives its chunk being unloaded and rebuilt.
@@ -221,9 +243,11 @@ export class World {
           if (Math.max(Math.abs(cx), Math.abs(cy)) !== r) continue;
           const s = systemInCell(this.seed, cx, cy);
           if (!s) continue;
-          for (let d = s.radius + 1; d < s.radius + 12; d++) {
-            const [id] = generateTile(this.seed, s.x - d, s.y);
-            if (id === TERRAIN.SPACE.id) return { x: s.x - d, y: s.y };
+          const sy = Math.floor(s.y);
+          for (let d = Math.ceil(s.radius) + 2; d < s.radius + 14; d++) {
+            const sx = Math.floor(s.x) - d;
+            const t = TERRAIN_BY_ID[generateTile(this.seed, sx, sy)[0]];
+            if (t.walkable && !t.object) return { x: sx, y: sy };
           }
         }
       }
