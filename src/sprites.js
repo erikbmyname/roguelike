@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Terrain sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); creature sprites are drawn from small pixel maps.
-import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=2";
-import { makeRng } from "./rng.js?v=2";
+import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=3";
+import { makeRng } from "./rng.js?v=3";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;

@@ -1,6 +1,11 @@
-// World generation: an elevation map plus a moisture map decide the terrain of each tile.
-import { fractalNoise } from "./noise.js?v=2";
-import { makeRng, hash2 } from "./rng.js?v=2";
+// Infinite world, generated on the fly in chunks.
+//
+// Terrain is a pure function of (seed, x, y): elevation and moisture noise decide each
+// tile. Because of that, a chunk can be thrown away when the player walks off and rebuilt
+// identically when they come back. Only tiles the player *changes* (digging, building...)
+// need to be remembered, and those live in a small `changes` map that is never unloaded.
+import { fractalNoise } from "./noise.js?v=3";
+import { makeRng, hash2 } from "./rng.js?v=3";
 
 // Every terrain type the world can have. `walkable` decides if the player can stand there.
 export const TERRAIN = {
@@ -17,11 +22,13 @@ export const TERRAIN = {
 };
 export const TERRAIN_BY_ID = Object.values(TERRAIN);
 
+export const CHUNK_SIZE = 32;
+
 function pickTerrain(elevation, moisture) {
   if (elevation < 0.3) return TERRAIN.DEEP_WATER;
   if (elevation < 0.36) return TERRAIN.WATER;
   if (elevation < 0.38) return TERRAIN.SAND;
-  if (elevation > 0.8) return TERRAIN.SNOW;
+  if (elevation > 0.83) return TERRAIN.SNOW;
   if (elevation > 0.72) return TERRAIN.MOUNTAIN;
   if (elevation > 0.65) return TERRAIN.HILLS;
   if (moisture < 0.3) return TERRAIN.DESERT;
@@ -30,54 +37,106 @@ function pickTerrain(elevation, moisture) {
   return TERRAIN.GRASS;
 }
 
-export function generateWorld(width, height, seed) {
-  const tiles = new Uint8Array(width * height);
-  const variant = new Uint8Array(width * height);
-  const elevationSeed = seed;
-  const moistureSeed = seed ^ 0x9e3779b9;
+// The terrain id at one tile, straight from the noise. Doesn't touch any cache.
+export function generateTile(seed, x, y) {
+  // A slow "continent" layer decides land vs. ocean over hundreds of tiles; the detail
+  // layer adds coastlines, hills and peaks on top.
+  const continent = fractalNoise(x, y, seed ^ 0x51ed27, { scale: 400, octaves: 3 });
+  const detail = fractalNoise(x, y, seed, { scale: 48, octaves: 6 });
+  const e = (continent - 0.5) * 1.4 + (detail - 0.5) * 1.0 + 0.45;
+  let m = fractalNoise(x, y, seed ^ 0x9e3779b9, { scale: 64, octaves: 4 });
+  // Value noise clusters around 0.5, so stretch it to get real deserts and marshes.
+  m = Math.min(1, Math.max(0, (m - 0.5) * 2.2 + 0.5));
+  return pickTerrain(e, m).id;
+}
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let e = fractalNoise(x, y, elevationSeed, { scale: 48, octaves: 6 });
-      // Push the edges of the map down so the world reads as an island continent.
-      const nx = (x / width) * 2 - 1;
-      const ny = (y / height) * 2 - 1;
-      const edge = Math.max(Math.abs(nx), Math.abs(ny));
-      e = e * 1.15 - Math.pow(edge, 3) * 0.45;
-      let m = fractalNoise(x, y, moistureSeed, { scale: 64, octaves: 4 });
-      // Value noise clusters around 0.5, so stretch it to get real deserts and marshes.
-      m = Math.min(1, Math.max(0, (m - 0.5) * 2.2 + 0.5));
-      const i = y * width + x;
-      tiles[i] = pickTerrain(e, m).id;
-      variant[i] = Math.floor(hash2(x, y, seed + 7) * 4);
+export class World {
+  constructor(seed) {
+    this.seed = seed;
+    this.chunks = new Map(); // "cx,cy" -> { tiles, variant, lastUsed }
+    this.changes = new Map(); // "x,y" -> terrain id, for tiles the player changed
+    this.tick = 0;
+    this.spawn = this.findSpawn();
+  }
+
+  static key(a, b) {
+    return a + "," + b;
+  }
+
+  getChunk(cx, cy) {
+    const k = World.key(cx, cy);
+    let chunk = this.chunks.get(k);
+    if (!chunk) {
+      chunk = this.buildChunk(cx, cy);
+      this.chunks.set(k, chunk);
+    }
+    chunk.lastUsed = this.tick;
+    return chunk;
+  }
+
+  buildChunk(cx, cy) {
+    const n = CHUNK_SIZE;
+    const tiles = new Uint8Array(n * n);
+    const variant = new Uint8Array(n * n);
+    const x0 = cx * n;
+    const y0 = cy * n;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const wx = x0 + x;
+        const wy = y0 + y;
+        const changed = this.changes.get(World.key(wx, wy));
+        tiles[y * n + x] = changed ?? generateTile(this.seed, wx, wy);
+        variant[y * n + x] = Math.floor(hash2(wx, wy, this.seed + 7) * 4);
+      }
+    }
+    return { tiles, variant, lastUsed: this.tick };
+  }
+
+  // Returns [terrainId, variant] for a tile, loading its chunk if needed.
+  tileAt(x, y) {
+    const n = CHUNK_SIZE;
+    const cx = Math.floor(x / n);
+    const cy = Math.floor(y / n);
+    const c = this.getChunk(cx, cy);
+    const i = (y - cy * n) * n + (x - cx * n);
+    return [c.tiles[i], c.variant[i]];
+  }
+
+  terrainAt(x, y) {
+    return TERRAIN_BY_ID[this.tileAt(x, y)[0]];
+  }
+
+  // Change a tile permanently. Survives its chunk being unloaded and rebuilt.
+  setTerrain(x, y, terrain) {
+    this.changes.set(World.key(x, y), terrain.id);
+    const n = CHUNK_SIZE;
+    const cx = Math.floor(x / n);
+    const cy = Math.floor(y / n);
+    const c = this.chunks.get(World.key(cx, cy));
+    if (c) c.tiles[(y - cy * n) * n + (x - cx * n)] = terrain.id;
+  }
+
+  // Drop every chunk farther than `radius` chunks from (x, y). Call once per turn.
+  unloadFar(x, y, radius) {
+    this.tick++;
+    const pcx = Math.floor(x / CHUNK_SIZE);
+    const pcy = Math.floor(y / CHUNK_SIZE);
+    for (const [k, c] of this.chunks) {
+      const [cx, cy] = k.split(",").map(Number);
+      if (Math.abs(cx - pcx) > radius || Math.abs(cy - pcy) > radius) this.chunks.delete(k);
     }
   }
 
-  const world = { width, height, seed, tiles, variant };
-  world.spawn = findSpawn(world);
-  return world;
-}
-
-export function terrainAt(world, x, y) {
-  if (x < 0 || y < 0 || x >= world.width || y >= world.height) return null;
-  return TERRAIN_BY_ID[world.tiles[y * world.width + x]];
-}
-
-// Pick a walkable grass tile near the middle of the map for the player to start on.
-function findSpawn(world) {
-  const rng = makeRng(world.seed + 99);
-  const cx = world.width >> 1;
-  const cy = world.height >> 1;
-  for (let radius = 0; radius < Math.max(world.width, world.height); radius += 2) {
-    for (let tries = 0; tries < 40; tries++) {
-      const x = Math.round(cx + (rng() * 2 - 1) * radius);
-      const y = Math.round(cy + (rng() * 2 - 1) * radius);
-      const t = terrainAt(world, x, y);
-      if (t === TERRAIN.GRASS) return { x, y };
+  // Walk outward from the origin until we hit grassland.
+  findSpawn() {
+    const rng = makeRng(this.seed + 99);
+    for (let radius = 0; radius < 5000; radius += 8) {
+      for (let tries = 0; tries < 30; tries++) {
+        const x = Math.round((rng() * 2 - 1) * radius);
+        const y = Math.round((rng() * 2 - 1) * radius);
+        if (generateTile(this.seed, x, y) === TERRAIN.GRASS.id) return { x, y };
+      }
     }
+    return { x: 0, y: 0 };
   }
-  for (let i = 0; i < world.tiles.length; i++) {
-    if (TERRAIN_BY_ID[world.tiles[i]].walkable) return { x: i % world.width, y: Math.floor(i / world.width) };
-  }
-  return { x: cx, y: cy };
 }

@@ -1,10 +1,12 @@
-import { generateWorld, terrainAt } from "./world.js?v=2";
-import { buildSprites, SPRITE_SIZE } from "./sprites.js?v=2";
-import { hashString } from "./rng.js?v=2";
-import { BUILD } from "./build.js?v=2";
+import { World, generateTile, CHUNK_SIZE } from "./world.js?v=3";
+import { buildSprites, SPRITE_SIZE } from "./sprites.js?v=3";
+import { hashString } from "./rng.js?v=3";
+import { BUILD } from "./build.js?v=3";
 
-const WORLD_W = 256;
-const WORLD_H = 256;
+// Minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the player, one pixel per
+// MINIMAP_STEP tiles. It samples the noise directly, so it never loads chunks.
+const MINIMAP_SPAN = 512;
+const MINIMAP_STEP = 4;
 
 const canvas = document.getElementById("view");
 const ctx = canvas.getContext("2d");
@@ -30,14 +32,14 @@ function seedFromUrl() {
 function newWorld(seedText) {
   state.seedText = seedText;
   const seed = hashString(seedText);
-  state.world = generateWorld(WORLD_W, WORLD_H, seed);
+  state.world = new World(seed);
   state.sprites = buildSprites(seed);
   state.player = { ...state.world.spawn };
   state.turn = 0;
   const url = new URL(location.href);
   url.searchParams.set("seed", seedText);
   history.replaceState(null, "", url);
-  drawMinimap();
+  minimapBase = null;
   message(`A new world takes shape (seed "${seedText}").`);
   render();
 }
@@ -54,12 +56,12 @@ function tryMove(dx, dy, quiet = false) {
   if (dx === 0 && dy === 0) return false;
   const nx = state.player.x + dx;
   const ny = state.player.y + dy;
-  const t = terrainAt(state.world, nx, ny);
-  if (!t || !t.walkable) {
-    if (!quiet) message(t ? `${t.name} blocks your way.` : "The edge of the world. You can go no further.");
+  const t = state.world.terrainAt(nx, ny);
+  if (!t.walkable) {
+    if (!quiet) message(`${t.name} blocks your way.`);
     return false;
   }
-  const before = terrainAt(state.world, state.player.x, state.player.y);
+  const before = state.world.terrainAt(state.player.x, state.player.y);
   state.player.x = nx;
   state.player.y = ny;
   state.turn++;
@@ -101,9 +103,8 @@ function render() {
     for (let sx = 0; sx < cols; sx++) {
       const wx = camX + sx;
       const wy = camY + sy;
-      if (wx < 0 || wy < 0 || wx >= world.width || wy >= world.height) continue;
-      const i = wy * world.width + wx;
-      const sprite = sprites.terrain[world.tiles[i]][world.variant[i]];
+      const [id, variant] = world.tileAt(wx, wy);
+      const sprite = sprites.terrain[id][variant];
       ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
     }
   }
@@ -111,40 +112,69 @@ function render() {
   const py = offY + (state.player.y - camY) * tile;
   ctx.drawImage(sprites.player, px, py, tile, tile);
 
-  const here = terrainAt(world, state.player.x, state.player.y);
-  hud.textContent = `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${here.name}   Turn ${state.turn}   Build ${BUILD}`;
+  // Keep the chunks on screen plus a one-chunk margin; forget everything else.
+  const keepRadius = Math.ceil(Math.max(cols, rows) / 2 / CHUNK_SIZE) + 1;
+  world.unloadFar(state.player.x, state.player.y, keepRadius);
+
+  const here = world.terrainAt(state.player.x, state.player.y);
+  hud.textContent =
+    `Seed: ${state.seedText}   Pos: ${state.player.x},${state.player.y}   ${here.name}   Turn ${state.turn}\n` +
+    `Chunks in memory: ${world.chunks.size}   Build ${BUILD}`;
   drawMinimapMarker();
 }
 
-// Minimap: one pixel per tile, coloured by the average colour of the terrain sprite.
+// Minimap: coloured by the average colour of each terrain sprite. Redrawn around the
+// player whenever they wander a quarter of the way to its edge.
 let minimapBase = null;
-function drawMinimap() {
-  const { world, sprites } = state;
-  const avg = sprites.terrain.map((variants) => {
+let minimapCenter = null;
+let terrainColors = null;
+
+function averageColors(sprites) {
+  return sprites.terrain.map((variants) => {
     const c = variants[0].getContext("2d").getImageData(0, 0, SPRITE_SIZE, SPRITE_SIZE).data;
     let r = 0, g = 0, b = 0;
     for (let i = 0; i < c.length; i += 4) { r += c[i]; g += c[i + 1]; b += c[i + 2]; }
     const n = c.length / 4;
     return [r / n, g / n, b / n];
   });
-  minimap.width = world.width;
-  minimap.height = world.height;
-  const mctx = minimap.getContext("2d");
-  const img = mctx.createImageData(world.width, world.height);
-  for (let i = 0; i < world.tiles.length; i++) {
-    const [r, g, b] = avg[world.tiles[i]];
-    img.data.set([r, g, b, 255], i * 4);
+}
+
+function drawMinimap() {
+  const { world, sprites, player } = state;
+  terrainColors = averageColors(sprites);
+  const size = MINIMAP_SPAN / MINIMAP_STEP;
+  minimapCenter = { x: player.x, y: player.y };
+  minimap.width = minimap.height = size;
+  const img = minimap.getContext("2d").createImageData(size, size);
+  const x0 = player.x - MINIMAP_SPAN / 2;
+  const y0 = player.y - MINIMAP_SPAN / 2;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const wx = x0 + px * MINIMAP_STEP;
+      const wy = y0 + py * MINIMAP_STEP;
+      const id = world.changes.get(wx + "," + wy) ?? generateTile(world.seed, wx, wy);
+      const [r, g, b] = terrainColors[id];
+      img.data.set([r, g, b, 255], (py * size + px) * 4);
+    }
   }
   minimapBase = img;
 }
 
 function drawMinimapMarker() {
-  if (!minimapBase) return;
   minimap.hidden = !state.showMinimap;
+  if (!state.showMinimap) return;
+  const { player } = state;
+  const far = MINIMAP_SPAN / 4;
+  if (!minimapBase || Math.abs(player.x - minimapCenter.x) > far || Math.abs(player.y - minimapCenter.y) > far) {
+    drawMinimap();
+  }
   const mctx = minimap.getContext("2d");
   mctx.putImageData(minimapBase, 0, 0);
+  const size = MINIMAP_SPAN / MINIMAP_STEP;
+  const mx = Math.floor((player.x - minimapCenter.x) / MINIMAP_STEP + size / 2);
+  const my = Math.floor((player.y - minimapCenter.y) / MINIMAP_STEP + size / 2);
   mctx.fillStyle = "#ff3030";
-  mctx.fillRect(state.player.x - 2, state.player.y - 2, 5, 5);
+  mctx.fillRect(mx - 1, my - 1, 3, 3);
 }
 
 const KEYS = {
