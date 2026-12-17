@@ -48,18 +48,31 @@ function message(text) {
   while (log.children.length > 6) log.lastChild.remove();
 }
 
-function tryMove(dx, dy) {
+// Returns true if the player moved. `quiet` skips the "blocked" message.
+function tryMove(dx, dy, quiet = false) {
+  if (dx === 0 && dy === 0) return false;
   const nx = state.player.x + dx;
   const ny = state.player.y + dy;
   const t = terrainAt(state.world, nx, ny);
-  if (!t) return message("The edge of the world. You can go no further.");
-  if (!t.walkable) return message(`${t.name} blocks your way.`);
+  if (!t || !t.walkable) {
+    if (!quiet) message(t ? `${t.name} blocks your way.` : "The edge of the world. You can go no further.");
+    return false;
+  }
   const before = terrainAt(state.world, state.player.x, state.player.y);
   state.player.x = nx;
   state.player.y = ny;
   state.turn++;
   if (t !== before) message(`You enter ${t.name.toLowerCase()}.`);
   render();
+  return true;
+}
+
+// Diagonal steps slide along a wall when the diagonal itself is blocked.
+function step(dx, dy) {
+  if (dx !== 0 && dy !== 0) {
+    if (tryMove(dx, dy, true) || tryMove(dx, 0, true) || tryMove(0, dy, true)) return;
+  }
+  tryMove(dx, dy);
 }
 
 function resize() {
@@ -141,11 +154,49 @@ const KEYS = {
   Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
 };
 
+// Held-key movement. We track which direction keys are down ourselves (ignoring the
+// OS key repeat) and combine them, so holding Right then also Up walks diagonally
+// without a pause.
+const MOVE_DELAY = 200; // ms before a held key starts repeating
+const MOVE_REPEAT = 110; // ms between steps while held
+const held = new Map(); // key id -> [dx, dy]
+let moveTimer = null;
+
+function heldDirection() {
+  let dx = 0, dy = 0;
+  for (const [x, y] of held.values()) { dx += x; dy += y; }
+  return [Math.sign(dx), Math.sign(dy)];
+}
+
+function moveTick() {
+  const [dx, dy] = heldDirection();
+  if (dx === 0 && dy === 0) return stopMoving();
+  step(dx, dy);
+  moveTimer = setTimeout(moveTick, MOVE_REPEAT);
+}
+
+function stopMoving() {
+  clearTimeout(moveTimer);
+  moveTimer = null;
+}
+
+function keyId(e) {
+  return e.code.startsWith("Numpad") ? e.code : e.key.length === 1 ? e.key.toLowerCase() : e.key;
+}
+
 window.addEventListener("keydown", (e) => {
-  const dir = KEYS[e.code.startsWith("Numpad") ? e.code : e.key];
-  if (dir) {
+  const id = keyId(e);
+  const dir = KEYS[id];
+  if (dir && !(e.ctrlKey || e.metaKey || e.altKey)) {
     e.preventDefault();
-    tryMove(dir[0], dir[1]);
+    if (e.repeat || held.has(id)) return;
+    held.set(id, dir);
+    if (moveTimer === null) {
+      // First key: step now, then start repeating after a short delay.
+      step(...heldDirection());
+      moveTimer = setTimeout(moveTick, MOVE_DELAY);
+    }
+    // Extra keys while already moving just change the direction of the next step.
     return;
   }
   if (e.key === "+" || e.key === "=") { state.zoom = Math.min(10, state.zoom + 1); render(); }
@@ -154,12 +205,19 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "R") newWorld(Math.random().toString(36).slice(2, 8));
 });
 
+window.addEventListener("keyup", (e) => {
+  held.delete(keyId(e));
+  if (held.size === 0) stopMoving();
+});
+
+window.addEventListener("blur", () => { held.clear(); stopMoving(); });
+
 // Touch / click: step toward where you tapped.
 canvas.addEventListener("pointerdown", (e) => {
   const dx = e.clientX - canvas.width / 2;
   const dy = e.clientY - canvas.height / 2;
   const t = SPRITE_SIZE * state.zoom * 0.5;
-  tryMove(Math.abs(dx) > t ? Math.sign(dx) : 0, Math.abs(dy) > t ? Math.sign(dy) : 0);
+  step(Math.abs(dx) > t ? Math.sign(dx) : 0, Math.abs(dy) > t ? Math.sign(dy) : 0);
 });
 
 document.getElementById("new-world").addEventListener("click", () => newWorld(Math.random().toString(36).slice(2, 8)));
