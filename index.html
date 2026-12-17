@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Roguelike</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="hud"></div>
+  <canvas id="minimap" title="Minimap (press M to toggle)"></canvas>
+  <div id="log"></div>
+  <div id="help">
+    Move: arrows / WASD / numpad / hjklyubn &nbsp;·&nbsp; Zoom: + / - &nbsp;·&nbsp; Minimap: M &nbsp;·&nbsp; New world: Shift+R
+    <button id="new-world">New world</button>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

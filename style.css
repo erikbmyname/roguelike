@@ -1,0 +1,45 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0b10;
+  color: #e8e2d0;
+  font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace;
+}
+#view {
+  display: block;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+#hud, #log, #help {
+  position: fixed;
+  background: rgba(10, 10, 16, 0.75);
+  padding: 6px 10px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+#hud { top: 8px; left: 8px; white-space: pre; }
+#log { bottom: 44px; left: 8px; max-width: 60ch; }
+#log div:first-child { color: #fff; }
+#log div:not(:first-child) { opacity: 0.6; }
+#help { bottom: 8px; left: 8px; right: 8px; font-size: 12px; pointer-events: auto; }
+#help button {
+  float: right;
+  font: inherit;
+  background: #3a5bb0;
+  color: #fff;
+  border: 0;
+  border-radius: 3px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+#minimap {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  width: 192px;
+  height: 192px;
+  image-rendering: pixelated;
+  border: 2px solid #333;
+  background: #000;
+}
