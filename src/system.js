@@ -11,10 +11,10 @@
 //   bodies.js and main.js).
 // - Tiles: empty space, asteroid belts and the edge of the system, streamed in chunks
 //   exactly like the star map (chunks.js), so only the area around the ship is in memory.
-import { fractalNoise } from "./noise.js?v=10";
-import { makeRng, hash2 } from "./rng.js?v=10";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=10";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=10";
+import { fractalNoise } from "./noise.js?v=11";
+import { makeRng, hash2 } from "./rng.js?v=11";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=11";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=11";
 
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 

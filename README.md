@@ -26,7 +26,12 @@ The seed is in the URL (`?seed=...`), so the same link always gives the same gal
 
 The game is a stack of screens you fly *into* and back *out of*:
 
-- **Star map**: an endless field of stars and nebulas. Fly onto a star and press Enter (or the
+- **Regional map**: the whole spiral galaxy, one tile per 64x64-tile sector of the star map.
+  A sector's brightness shows how many stars it holds: the core blazes, spiral arms glow,
+  the gaps between them are dim and the void outside is black. Press Enter on any sector to
+  drop into its star map.
+- **Star map**: an endless field of stars and nebulas. Press Esc to pull back to the
+  regional map. Fly onto a star and press Enter (or the
   green button) to enter its solar system.
 - **Solar system**: a big map with the star, planets, moons, stations and asteroid belts,
   inside a dashed border. Press Esc (or the red button) to go back
@@ -39,7 +44,8 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/rng.js` | Seeded random numbers and coordinate hashing |
 | `src/noise.js` | Fractal value noise |
 | `src/tiles.js` | Every tile type, with flags for walkable, drawn-over-background and what Enter does |
-| `src/galaxy.js` | The infinite chunked star map: star placement, names and nebulas |
+| `src/region.js` | The galaxy's shape (density field) and the regional map |
+| `src/galaxy.js` | The infinite chunked star map: star placement (following the density), names and nebulas |
 | `src/chunks.js` | Shared chunk streaming used by the star map and solar systems |
 | `src/system.js` | One solar system, generated from its star's seed: body layout, belts, collision |
 | `src/bodies.js` | Paints the big star, planet, moon and station sprites on demand |
@@ -47,10 +53,19 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/main.js` | Screens, Enter/Leave, input, camera, rendering, minimap, message log |
 | `src/build.js` | Build number shown in the HUD |
 
+### The galaxy
+
+`region.js` defines the galaxy as a density field: a bright central bulge, 2 to 4
+logarithmic spiral arms (count, winding and rotation come from the seed), clumpy noise, and
+a fade-out past the rim. The regional map draws that field, and the star map uses the same
+field to decide how likely each 12x12 cell is to hold a star: almost every cell in the core,
+about a third in an arm, a few percent in the void. Crowded sectors also get more faint
+background stars.
+
 ### The star map is infinite
 
 Every star-map tile is a pure function of `(seed, x, y)`. The map is cut into 12x12-tile cells
-and about 40% of cells hold one star, with a seeded position, colour (yellow, red, blue or white),
+and, depending on the galaxy's density there, some cells hold one star, with a seeded position, colour (yellow, red, blue or white),
 size (dwarf, normal or giant), name, and a seed for its solar system. Crimson and azure nebulas
 drift across it, and empty space has a sparse scatter of dim background stars.
 

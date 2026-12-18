@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=10";
-import { makeRng } from "./rng.js?v=10";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=11";
+import { makeRng } from "./rng.js?v=11";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -102,6 +102,22 @@ function disc(p, r, light, mid, dark, rng, detail) {
 // One painter per terrain type: (rng, variant) -> Pixels.
 const terrainPainters = {
   [TERRAIN.SPACE.id]: (rng, v) => starfield(rng, "#05060c", spaceStar(v))[0],
+  // A sector on the regional map: a haze that brightens with star density, scattered with
+  // stars. Sparse regions are faint blue, crowded ones warm white like a galactic core.
+  [TERRAIN.REGION.id](rng, v) {
+    const level = v >> 1; // 0..15
+    const t = level / 15;
+    const mix = (a, b, f) => a.map((x, i) => Math.round(x + (b[i] - x) * f));
+    const toHex = (c) => "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("");
+    const haze = t < 0.5 ? mix([3, 4, 10], [28, 34, 70], t * 2) : mix([28, 34, 70], [120, 104, 92], (t - 0.5) * 2);
+    const p = new Pixels();
+    p.fill(toHex(haze));
+    const dots = Math.round(t * t * 14 + (level > 0 ? 1 : 0));
+    const bright = toHex(mix([150, 170, 230], [255, 244, 220], t));
+    const dim = toHex(mix(haze, [200, 200, 230], 0.45));
+    for (let i = 0; i < dots; i++) p.set(Math.floor(rng() * 8), Math.floor(rng() * 8), rng() < 0.35 ? bright : dim);
+    return p;
+  },
   // Outside a solar system's border: darker and almost starless.
   [TERRAIN.SYSTEM_EDGE.id]: (rng, v) => starfield(rng, "#020205", v === 15 ? "dim" : null)[0],
   // A star on the star map, sized by its class: dwarf, normal or giant.

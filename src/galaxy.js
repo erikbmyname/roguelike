@@ -3,10 +3,11 @@
 //
 // Each star here is one tile. Flying onto it and pressing Enter opens its solar system
 // (see system.js), which is generated from the star's own seed.
-import { fractalNoise } from "./noise.js?v=10";
-import { hash2 } from "./rng.js?v=10";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=10";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=10";
+import { fractalNoise } from "./noise.js?v=11";
+import { hash2 } from "./rng.js?v=11";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=11";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=11";
+import { densityAt, SECTOR, RegionMap } from "./region.js?v=11";
 
 export { CHUNK_SIZE };
 
@@ -33,7 +34,11 @@ export function starInCell(seed, cx, cy) {
   if (starCache.has(key)) return starCache.get(key);
   if (starCache.size > 5000) starCache.clear();
   let star = null;
-  if (hash2(cx, cy, seed ^ 0x5157e) < 0.4) {
+  // How likely this cell is to hold a star follows the galaxy's density at that spot (see
+  // region.js): nearly every cell in the core, a few in the gaps between arms, almost none
+  // in the void outside.
+  const density = densityAt(seed, ((cx + 0.5) * STAR_CELL) / SECTOR, ((cy + 0.5) * STAR_CELL) / SECTOR);
+  if (hash2(cx, cy, seed ^ 0x5157e) < 0.02 + density * 0.9) {
     const r = (i) => hash2(cx + i * 1009, cy, seed ^ 0xabc);
     const sizeRoll = r(3);
     star = {
@@ -62,8 +67,11 @@ export function generateBackground(seed, x, y) {
     const density = Math.min(3, Math.floor((gas - 0.6) / 0.035));
     return [(hue < 0.5 ? TERRAIN.NEBULA_RED : TERRAIN.NEBULA_BLUE).id, density * 2 + (variant & 1)];
   }
-  // Empty space has 16 variants (mostly starless), see sprites.js.
-  return [TERRAIN.SPACE.id, Math.floor(hash2(x, y, seed + 11) * 16)];
+  // Empty space has 16 variants (mostly starless), see sprites.js. Crowded regions get
+  // more faint background stars, so density shows even between the real stars.
+  let v = Math.floor(hash2(x, y, seed + 11) * 16);
+  if (v < 12 && hash2(x, y, seed + 13) < densityAt(seed, x / SECTOR, y / SECTOR) * 0.3) v = 12 + (v % 3);
+  return [TERRAIN.SPACE.id, v];
 }
 
 // Returns [terrain id, sprite variant] for one star-map tile, straight from the seed.
@@ -90,17 +98,25 @@ export class Galaxy extends ChunkedMap {
     return s && s.x === x && s.y === y ? s : null;
   }
 
-  // Start in empty space next to the star nearest the origin.
+  // Start next to a star in a spiral-arm sector about halfway out from the core.
   findSpawn() {
-    for (let r = 0; r < 50; r++) {
-      for (let cy = -r; cy <= r; cy++) {
-        for (let cx = -r; cx <= r; cx++) {
-          if (Math.max(Math.abs(cx), Math.abs(cy)) !== r) continue;
+    const sector = RegionMap.startSector(this.seed);
+    return this.arrivalPoint(sector.x * SECTOR + SECTOR / 2, sector.y * SECTOR + SECTOR / 2);
+  }
+
+  // Where the ship appears when entering the star map near (x, y): empty space just west of
+  // the nearest star, or (x, y) itself in an empty region.
+  arrivalPoint(x, y) {
+    const ccx = Math.floor(x / STAR_CELL), ccy = Math.floor(y / STAR_CELL);
+    for (let r = 0; r < 4; r++) {
+      for (let cy = ccy - r; cy <= ccy + r; cy++) {
+        for (let cx = ccx - r; cx <= ccx + r; cx++) {
+          if (Math.max(Math.abs(cx - ccx), Math.abs(cy - ccy)) !== r) continue;
           const s = starInCell(this.seed, cx, cy);
-          if (s && generateTile(this.seed, s.x - 2, s.y)[0] === TERRAIN.SPACE.id) return { x: s.x - 2, y: s.y };
+          if (s && !TERRAIN_BY_ID[generateTile(this.seed, s.x - 2, s.y)[0]].object) return { x: s.x - 2, y: s.y };
         }
       }
     }
-    return { x: 0, y: 0 };
+    return { x: Math.floor(x), y: Math.floor(y) };
   }
 }

@@ -24,6 +24,9 @@ export const TERRAIN = {
   // Past the edge of a solar system.
   SYSTEM_EDGE: { id: 12, name: "Edge of the system", walkable: false, variants: 16 },
   MOON: { id: 13, name: "Moon", walkable: true, object: true, enter: "land" },
+  // One tile of the galactic regional map = one sector of the star map. Variant is
+  // brightness level (0-15, from star density) * 2 + one of two patterns.
+  REGION: { id: 14, name: "Sector", walkable: true, variants: 32, enter: "sector" },
 };
 export const TERRAIN_BY_ID = Object.values(TERRAIN);
 export const PLANET_TYPES = [TERRAIN.PLANET_ROCK, TERRAIN.PLANET_ICE, TERRAIN.PLANET_LAVA, TERRAIN.GAS_GIANT];

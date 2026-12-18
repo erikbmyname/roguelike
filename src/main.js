@@ -1,13 +1,14 @@
-import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=10";
-import { StarSystem } from "./system.js?v=10";
-import { paintBody } from "./bodies.js?v=10";
-import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=10";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=10";
-import { hashString } from "./rng.js?v=10";
-import { BUILD } from "./build.js?v=10";
+import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=11";
+import { StarSystem } from "./system.js?v=11";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=11";
+import { paintBody } from "./bodies.js?v=11";
+import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=11";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=11";
+import { hashString } from "./rng.js?v=11";
+import { BUILD } from "./build.js?v=11";
 
-// The game has nested screens: the star map, and inside it the solar system of any star
-// (later: planet surfaces and station decks inside those). Flying over something you can
+// The game has nested screens: the galactic regional map, the star map of any sector, and
+// the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
 // go into shows the Enter button; the Leave button backs out one level.
 
 // Star-map minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the ship, one pixel per
@@ -25,8 +26,11 @@ const leaveButton = document.getElementById("leave");
 
 const state = {
   seedText: "",
-  galaxy: null,
-  map: null, // what's on screen: the Galaxy, or a StarSystem
+  galaxy: null, // the star map
+  region: null, // the galactic regional map
+  layer: "stars", // "region", "stars" or "system"
+  regionPos: null, // where the ship was on the regional map
+  map: null, // what's on screen: the RegionMap, the Galaxy, or a StarSystem
   system: null, // the open StarSystem, if any
   galaxyPos: null, // where the ship was on the star map before entering a system
   sprites: null,
@@ -47,7 +51,9 @@ function newWorld(seedText) {
   state.seedText = seedText;
   const seed = hashString(seedText);
   state.galaxy = new Galaxy(seed);
+  state.region = new RegionMap(seed);
   state.map = state.galaxy;
+  state.layer = "stars";
   state.system = null;
   state.sprites = buildSprites(seed);
   state.player = { ...state.galaxy.spawn };
@@ -56,7 +62,7 @@ function newWorld(seedText) {
   url.searchParams.set("seed", seedText);
   history.replaceState(null, "", url);
   minimapBase = null;
-  message(`A new galaxy takes shape (seed "${seedText}"). Fly onto a star and press Enter to visit it.`);
+  message(`A new galaxy takes shape (seed "${seedText}"). Fly onto a star and press Enter to visit it, or press Esc for the regional map.`);
   render();
 }
 
@@ -90,6 +96,10 @@ function currentAction() {
   const body = state.system?.bodyAt(state.player.x, state.player.y);
   if (body?.kind.enter === "land") return { label: `Land on ${body.name}`, run: () => message("Landing on planets comes later.") };
   if (body?.kind.enter === "dock") return { label: `Dock at ${body.name}`, run: () => message("Docking at stations comes later.") };
+  if (t.enter === "sector") {
+    const { x, y } = state.player;
+    return { label: `Enter sector ${x},${y}`, run: () => enterSector(x, y) };
+  }
   if (t.enter === "system") {
     const star = state.galaxy.starAt(state.player.x, state.player.y);
     return { label: `Enter the ${star.name} system`, run: () => enterSystem(star) };
@@ -103,6 +113,7 @@ function enterSystem(star) {
   stopMoving();
   state.galaxyPos = { ...state.player };
   state.system = new StarSystem(star);
+  state.layer = "system";
   state.map = state.system;
   state.player = { ...state.system.spawn };
   state.facing = 2; // face the star
@@ -118,15 +129,41 @@ function enterSystem(star) {
   render();
 }
 
+// Esc: back out one level. System -> star map -> regional map.
 function leave() {
-  if (!state.system) return;
   stopMoving();
-  message(`You leave the ${state.system.name} system for the star map.`);
-  state.player = { ...state.galaxyPos };
-  state.map = state.galaxy;
-  state.system = null;
-  bodySprites.clear();
+  if (state.layer === "system") {
+    message(`You leave the ${state.system.name} system for the star map.`);
+    state.player = { ...state.galaxyPos };
+    state.map = state.galaxy;
+    state.system = null;
+    state.layer = "stars";
+    bodySprites.clear();
+  } else if (state.layer === "stars") {
+    // Go up to the sector containing the ship, and remember where it was on the star map.
+    state.galaxyPos = { ...state.player };
+    const rx = Math.floor(state.player.x / SECTOR), ry = Math.floor(state.player.y / SECTOR);
+    state.player = { x: rx, y: ry };
+    state.map = state.region;
+    state.layer = "region";
+    message(`You pull back to the regional map: sector ${rx},${ry}, ${describeRegion(state.galaxy.seed, rx, ry).toLowerCase()}. Brighter sectors hold more stars.`);
+  } else return;
   minimapBase = null;
+  render();
+}
+
+// Enter on the regional map: drop into that sector of the star map.
+function enterSector(rx, ry) {
+  stopMoving();
+  const back = state.galaxyPos;
+  // Coming back into the sector you left from puts you where you were.
+  if (back && Math.floor(back.x / SECTOR) === rx && Math.floor(back.y / SECTOR) === ry) state.player = { ...back };
+  else state.player = state.galaxy.arrivalPoint(rx * SECTOR + SECTOR / 2, ry * SECTOR + SECTOR / 2);
+  state.map = state.galaxy;
+  state.layer = "stars";
+  minimapBase = null;
+  const pct = Math.round(densityAt(state.galaxy.seed, rx + 0.5, ry + 0.5) * 100);
+  message(`You enter sector ${rx},${ry} (${describeRegion(state.galaxy.seed, rx, ry).toLowerCase()}, star density ${pct}%).`);
   render();
 }
 
@@ -134,8 +171,8 @@ function updateButtons() {
   const action = currentAction();
   enterButton.hidden = !action;
   if (action) enterButton.textContent = `${action.label} (Enter)`;
-  leaveButton.hidden = !state.system;
-  if (state.system) leaveButton.textContent = `Leave ${state.system.name} (Esc)`;
+  leaveButton.hidden = state.layer === "region";
+  leaveButton.textContent = state.system ? `Leave ${state.system.name} (Esc)` : "Regional map (Esc)";
 }
 
 enterButton.addEventListener("click", () => currentAction()?.run());
@@ -253,13 +290,19 @@ function render() {
   if (state.system) {
     where = `${state.system.name} system   Pos: ${state.player.x},${state.player.y}`;
     memory = `Chunks in memory: ${map.chunks.size} system + ${state.galaxy.chunks.size} star map   Body sprites: ${bodySprites.size}`;
+  } else if (state.layer === "region") {
+    const { x, y } = state.player;
+    where = `Regional map   Sector: ${x},${y}   ${describeRegion(state.galaxy.seed, x, y)}   Star density ${Math.round(state.region.density(x, y) * 100)}%`;
+    memory = `Chunks in memory: ${map.chunks.size} region + ${state.galaxy.chunks.size} star map`;
   } else {
-    where = `Star map   Pos: ${state.player.x},${state.player.y}`;
+    const rx = Math.floor(state.player.x / SECTOR), ry = Math.floor(state.player.y / SECTOR);
+    where = `Star map   Pos: ${state.player.x},${state.player.y}   Sector ${rx},${ry}`;
     memory = `Chunks in memory: ${map.chunks.size}`;
   }
   const body = state.system?.bodyAt(state.player.x, state.player.y);
   const here = map.terrainAt(state.player.x, state.player.y);
-  const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name : here.name;
+  const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name
+    : here === TERRAIN.REGION ? "" : here.name;
   hud.textContent =
     `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}${state.cruise ? "   CRUISE" : ""}\n` +
     `${memory}   Build ${BUILD}`;
@@ -363,6 +406,17 @@ function drawMinimap() {
     for (let i = 0; i < size * size; i++) img.data.set([4, 5, 10, 255], i * 4);
     minimapBase = img;
     return;
+  } else if (state.layer === "region") {
+    // The whole galaxy, one pixel per region tile area.
+    const span = GALAXY_RADIUS * 2.6;
+    const step = span / size;
+    minimapView = { x0: -span / 2, y0: -span / 2, step };
+    for (let py = 0; py < size; py++) {
+      for (let px = 0; px < size; px++) {
+        const d = Math.pow(densityAt(state.galaxy.seed, -span / 2 + (px + 0.5) * step, -span / 2 + (py + 0.5) * step), 0.6);
+        put(px, py, [10 + 230 * d, 12 + 210 * d, 24 + 180 * d]);
+      }
+    }
   } else {
     const { galaxy, player } = state;
     const step = MINIMAP_STEP;
@@ -523,4 +577,4 @@ newWorld(seedFromUrl());
 resize();
 
 // Exposed for debugging in the browser console.
-window.game = { state, newWorld, tryMove, enterSystem, leave, currentAction };
+window.game = { state, newWorld, tryMove, enterSystem, enterSector, leave, currentAction };
