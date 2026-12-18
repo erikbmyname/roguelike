@@ -1,4 +1,6 @@
-// Every tile type, shared by the star map and solar-system screens.
+// Every tile type, shared by the star map and solar-system screens. Inside a system the
+// star, planets, moons and stations are big bodies (see system.js) that report these types
+// for the tiles they cover; they aren't stored in the tile chunks.
 //   walkable: the ship can fly through it.
 //   object:   drawn on top of the space background behind it (stars, planets, rocks...).
 //   variants: how many sprite variants it has (default 4).
@@ -21,6 +23,7 @@ export const TERRAIN = {
   STAR_ICON: { id: 11, name: "Star", walkable: true, object: true, variants: 12, enter: "system" },
   // Past the edge of a solar system.
   SYSTEM_EDGE: { id: 12, name: "Edge of the system", walkable: false, variants: 16 },
+  MOON: { id: 13, name: "Moon", walkable: true, object: true, enter: "land" },
 };
 export const TERRAIN_BY_ID = Object.values(TERRAIN);
 export const PLANET_TYPES = [TERRAIN.PLANET_ROCK, TERRAIN.PLANET_ICE, TERRAIN.PLANET_LAVA, TERRAIN.GAS_GIANT];

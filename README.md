@@ -28,8 +28,8 @@ The game is a stack of screens you fly *into* and back *out of*:
 
 - **Star map**: an endless field of stars and nebulas. Fly onto a star and press Enter (or the
   green button) to enter its solar system.
-- **Solar system**: the star (1, 2 or 4 tiles across by size), planets on orbits, sometimes a
-  station and asteroid belts, inside a dashed border. Press Esc (or the red button) to go back
+- **Solar system**: a big map with the star, planets, moons, stations and asteroid belts,
+  inside a dashed border. Press Esc (or the red button) to go back
   to the star map, where you reappear on the same star.
 - **Later**: planet surfaces and station decks, entered with the same Enter button while over a
   planet or station (it already shows up there, and says it's coming later).
@@ -40,7 +40,9 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/noise.js` | Fractal value noise |
 | `src/tiles.js` | Every tile type, with flags for walkable, drawn-over-background and what Enter does |
 | `src/galaxy.js` | The infinite chunked star map: star placement, names and nebulas |
-| `src/system.js` | One solar system, generated from its star's seed |
+| `src/chunks.js` | Shared chunk streaming used by the star map and solar systems |
+| `src/system.js` | One solar system, generated from its star's seed: body layout, belts, collision |
+| `src/bodies.js` | Paints the big star, planet, moon and station sprites on demand |
 | `src/sprites.js` | Builds every 8x8 sprite in code at startup (big stars are painted at 16x16 or 32x32 and cut into tiles), and the ship in 8 facings |
 | `src/main.js` | Screens, Enter/Leave, input, camera, rendering, minimap, message log |
 | `src/build.js` | Build number shown in the HUD |
@@ -60,10 +62,27 @@ permanently, so memory stays flat however far you fly. The HUD shows how many ch
 ### Solar systems
 
 A system is built from its star's seed when you enter it, so the same star always holds the
-same planets. Bigger stars get more planets on wider orbits, so their border is bigger
-(roughly 10, 15 and 22 tiles in radius). About a third of systems have an asteroid belt in a
-wide gap between orbits; giants can have two. Rocks block the ship, and the debris between
-them can be flown through.
+same layout. Systems are big: roughly 120 tiles in radius around a dwarf, 200 around a normal
+star and 300 around a giant. Hold Shift to cruise 4 tiles per step.
+
+- **The star** is 6, 10 or 18 tiles across, with granulation, sunspots, flares and a glow.
+- **Planets** sit on orbits that widen outward: volcanic and rocky worlds close in, gas giants
+  and ice worlds further out. They're 2 to 14 tiles across, lit from the star's side, and some
+  gas giants (and the odd ice world) have rings.
+- **Moons** circle gas giants and some rocky and icy worlds. **Stations** orbit some planets.
+- **Asteroid belts** fill some of the wide gaps between orbits, and some systems have a sparse
+  outer belt. Rocks block the ship; debris doesn't.
+- Faint lines show every orbit, a dashed ring marks the system's edge, and the minimap shows
+  the whole system as a diagram.
+
+Flying over a planet, moon or station shows the Enter button (landing and docking come later).
+
+**Memory.** A system is split in two. The few dozen *bodies* (star, planets, moons, stations)
+are laid out once on entry as plain numbers, indexed on a coarse grid so collision checks only
+look at nearby bodies. Their big sprites (up to about 250x250 px for a ringed giant) are
+painted only when they come within about 40 tiles of the screen and are dropped again once
+the ship is further away. Everything else (space, belts, the edge) is streamed in chunks just
+like the star map. The HUD shows how many chunks and body sprites are in memory.
 
 To add a tile type: add it to `TERRAIN` in `tiles.js`, decide where it appears in `galaxy.js`
 or `system.js`, and add a painter for it in `terrainPainters` in `sprites.js`.

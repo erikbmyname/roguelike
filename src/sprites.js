@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=8";
-import { makeRng } from "./rng.js?v=8";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=9";
+import { makeRng } from "./rng.js?v=9";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -289,6 +289,7 @@ function buildShip() {
 export function buildSprites(seed) {
   const terrain = TERRAIN_BY_ID.map((t) => {
     if (t === TERRAIN.STAR) return buildStars(seed);
+    if (!terrainPainters[t.id]) return []; // big bodies only (e.g. moons), painted in bodies.js
     const rng = makeRng(seed + t.id * 7919);
     return Array.from({ length: t.variants ?? VARIANTS }, (_, v) => terrainPainters[t.id](rng, v).toCanvas());
   });

@@ -1,9 +1,10 @@
-import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=8";
-import { StarSystem } from "./system.js?v=8";
-import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=8";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=8";
-import { hashString } from "./rng.js?v=8";
-import { BUILD } from "./build.js?v=8";
+import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=9";
+import { StarSystem } from "./system.js?v=9";
+import { paintBody } from "./bodies.js?v=9";
+import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=9";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=9";
+import { hashString } from "./rng.js?v=9";
+import { BUILD } from "./build.js?v=9";
 
 // The game has nested screens: the star map, and inside it the solar system of any star
 // (later: planet surfaces and station decks inside those). Flying over something you can
@@ -86,6 +87,9 @@ function describeStar(star) {
 // What Enter would do right now, or null: { label, run }.
 function currentAction() {
   const t = state.map.terrainAt(state.player.x, state.player.y);
+  const body = state.system?.bodyAt(state.player.x, state.player.y);
+  if (body?.kind.enter === "land") return { label: `Land on ${body.name}`, run: () => message("Landing on planets comes later.") };
+  if (body?.kind.enter === "dock") return { label: `Dock at ${body.name}`, run: () => message("Docking at stations comes later.") };
   if (t.enter === "system") {
     const star = state.galaxy.starAt(state.player.x, state.player.y);
     return { label: `Enter the ${star.name} system`, run: () => enterSystem(star) };
@@ -102,9 +106,15 @@ function enterSystem(star) {
   state.map = state.system;
   state.player = { ...state.system.spawn };
   state.facing = 2; // face the star
+  state.overBody = null;
+  bodySprites.clear();
   minimapBase = null;
-  const n = state.system.planets.length;
-  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}.`);
+  const bodies = state.system.bodies;
+  const n = bodies.filter((b) => b.kind.enter === "land" && b.kind !== TERRAIN.MOON).length;
+  const moons = bodies.filter((b) => b.kind === TERRAIN.MOON).length;
+  const stations = bodies.filter((b) => b.kind === TERRAIN.STATION).length;
+  const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"}`].filter(Boolean);
+  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. Hold Shift to cruise.`);
   render();
 }
 
@@ -115,6 +125,7 @@ function leave() {
   state.player = { ...state.galaxyPos };
   state.map = state.galaxy;
   state.system = null;
+  bodySprites.clear();
   minimapBase = null;
   render();
 }
@@ -132,7 +143,7 @@ leaveButton.addEventListener("click", leave);
 
 // --- Movement -----------------------------------------------------------------------
 
-// Returns true if the player moved. `quiet` skips the "blocked" message.
+// Returns true if the player moved. `quiet` skips the "blocked" message. Doesn't redraw.
 function tryMove(dx, dy, quiet = false) {
   if (dx === 0 && dy === 0) return false;
   state.facing = facingFor(dx, dy);
@@ -144,7 +155,6 @@ function tryMove(dx, dy, quiet = false) {
       if (t === TERRAIN.STAR) message("Your hull alarms blare. Flying into a star would be fatal.");
       else if (t === TERRAIN.SYSTEM_EDGE) message(`This is the edge of the ${state.system.name} system. Press Esc to return to the star map.`);
       else message(`An ${t.name.toLowerCase()} blocks your way.`);
-      render();
     }
     return false;
   }
@@ -153,27 +163,41 @@ function tryMove(dx, dy, quiet = false) {
   state.player.y = ny;
   state.turn++;
   announce(before, t);
-  render();
   return true;
 }
 
 // Messages for flying over something new.
 function announce(before, t) {
+  if (state.system) {
+    const body = state.system.bodyAt(state.player.x, state.player.y);
+    if (body !== state.overBody) {
+      state.overBody = body;
+      if (body?.kind.enter === "land") message(`You're in orbit around ${body.name}, a ${body.kind.name.toLowerCase()}${body.ring ? " with rings" : ""}.`);
+      else if (body?.kind.enter === "dock") message(`You're alongside ${body.name}.`);
+    }
+    if (body) return;
+  }
   if (t === before) return;
   if (t === TERRAIN.STAR_ICON) {
     const star = state.galaxy.starAt(state.player.x, state.player.y);
     message(`You reach ${star.name}, a ${describeStar(star)}. Press Enter to enter its system.`);
-  } else if (t.enter === "land") message(`You're in orbit around a ${t.name.toLowerCase()}.`);
-  else if (t.enter === "dock") message("You're alongside a space station.");
-  else if (t !== TERRAIN.SPACE && t.name !== before.name) message(`You fly into ${t.name.toLowerCase()}.`);
+  } else if (t !== TERRAIN.SPACE && !t.enter && t.name !== before.name) message(`You fly into ${t.name.toLowerCase()}.`);
 }
 
-// Diagonal steps slide along a wall when the diagonal itself is blocked.
+// One step in a direction (or CRUISE_STEPS with Shift held). Diagonal steps slide along a
+// wall when the diagonal itself is blocked.
+const CRUISE_STEPS = 4;
 function step(dx, dy) {
-  if (dx !== 0 && dy !== 0) {
-    if (tryMove(dx, dy, true) || tryMove(dx, 0, true) || tryMove(0, dy, true)) return;
+  const n = state.cruise ? CRUISE_STEPS : 1;
+  for (let i = 0; i < n; i++) {
+    const quiet = i > 0;
+    let moved;
+    if (dx !== 0 && dy !== 0) moved = tryMove(dx, dy, true) || tryMove(dx, 0, true) || tryMove(0, dy, true) || tryMove(dx, dy, quiet);
+    else moved = tryMove(dx, dy, quiet);
+    // Stop cruising when something interesting is underfoot.
+    if (!moved || state.map.terrainAt(state.player.x, state.player.y).enter) break;
   }
-  tryMove(dx, dy);
+  render();
 }
 
 // --- Drawing ------------------------------------------------------------------------
@@ -213,50 +237,87 @@ function render() {
       ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
     }
   }
-  if (state.system) drawSystemBorder(camX, camY, tile, offX, offY);
+  if (state.system) {
+    drawSystemBorder(camX, camY, tile, offX, offY);
+    drawBodies(camX, camY, cols, rows, tile, offX, offY);
+  }
 
   const px = offX + (state.player.x - camX) * tile;
   const py = offY + (state.player.y - camY) * tile;
   ctx.drawImage(sprites.ship[state.facing], px, py, tile, tile);
 
-  let where;
+  // Keep the chunks on screen plus a one-chunk margin; forget everything else.
+  const keepRadius = Math.ceil(Math.max(cols, rows) / 2 / CHUNK_SIZE) + 1;
+  map.unloadFar(state.player.x, state.player.y, keepRadius);
+  let where, memory;
   if (state.system) {
     where = `${state.system.name} system   Pos: ${state.player.x},${state.player.y}`;
+    memory = `Chunks in memory: ${map.chunks.size} system + ${state.galaxy.chunks.size} star map   Body sprites: ${bodySprites.size}`;
   } else {
-    // Keep the chunks on screen plus a one-chunk margin; forget everything else.
-    const keepRadius = Math.ceil(Math.max(cols, rows) / 2 / CHUNK_SIZE) + 1;
-    state.galaxy.unloadFar(state.player.x, state.player.y, keepRadius);
     where = `Star map   Pos: ${state.player.x},${state.player.y}`;
+    memory = `Chunks in memory: ${map.chunks.size}`;
   }
+  const body = state.system?.bodyAt(state.player.x, state.player.y);
   const here = map.terrainAt(state.player.x, state.player.y);
-  const hereName = here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name : here.name;
+  const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name : here.name;
   hud.textContent =
-    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}\n` +
-    `Chunks in memory: ${state.galaxy.chunks.size}   Build ${BUILD}`;
+    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}${state.cruise ? "   CRUISE" : ""}\n` +
+    `${memory}   Build ${BUILD}`;
   updateButtons();
   drawMinimapMarker();
 }
 
-// Inside a system: a faint glow from the star and a dashed ring at the system's edge.
+// Inside a system: faint orbit lines, a glow from the star, and a dashed ring at the edge.
 function drawSystemBorder(camX, camY, tile, offX, offY) {
   const s = state.system;
-  const x = offX + (s.cx - camX) * tile;
-  const y = offY + (s.cy - camY) * tile;
-  const r = s.radius * tile;
+  const sx = (x) => offX + (x - camX) * tile;
+  const sy = (y) => offY + (y - camY) * tile;
   const rgb = BORDER_COLORS[s.star.color];
   ctx.save();
-  const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
-  glow.addColorStop(0, `rgba(${rgb}, 0.14)`);
-  glow.addColorStop(1, `rgba(${rgb}, 0.02)`);
+  ctx.lineWidth = Math.max(1, state.zoom / 2);
+  for (const o of s.orbits) {
+    ctx.strokeStyle = o.moon ? "rgba(160, 170, 200, 0.12)" : "rgba(160, 170, 200, 0.18)";
+    ctx.beginPath();
+    ctx.arc(sx(o.cx), sy(o.cy), o.r * tile, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // The star's light, fading out over the inner system.
+  const starR = s.bodies[0].r * tile;
+  const glow = ctx.createRadialGradient(sx(0), sy(0), starR * 0.8, sx(0), sy(0), starR * 6);
+  glow.addColorStop(0, `rgba(${rgb}, 0.35)`);
+  glow.addColorStop(1, `rgba(${rgb}, 0)`);
   ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(sx(0) - starR * 6, sy(0) - starR * 6, starR * 12, starR * 12);
   ctx.strokeStyle = `rgba(${rgb}, 0.6)`;
   ctx.lineWidth = state.zoom;
   ctx.setLineDash([tile * 0.6, tile * 0.6]);
+  ctx.beginPath();
+  ctx.arc(sx(0), sy(0), s.radius * tile, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+}
+
+// Body sprites are painted on demand and cached; ones far off screen are dropped again so
+// memory only holds what's around the ship.
+const bodySprites = new Map(); // body id -> { canvas, half }
+const SPRITE_KEEP_MARGIN = 40; // tiles past the screen edge before a sprite is dropped
+
+function drawBodies(camX, camY, cols, rows, tile, offX, offY) {
+  for (const b of state.system.bodies) {
+    const visible = b.cx + b.drawR >= camX && b.cx - b.drawR <= camX + cols && b.cy + b.drawR >= camY && b.cy - b.drawR <= camY + rows;
+    const near = b.cx + b.drawR >= camX - SPRITE_KEEP_MARGIN && b.cx - b.drawR <= camX + cols + SPRITE_KEEP_MARGIN &&
+      b.cy + b.drawR >= camY - SPRITE_KEEP_MARGIN && b.cy - b.drawR <= camY + rows + SPRITE_KEEP_MARGIN;
+    if (!near) { bodySprites.delete(b.id); continue; }
+    if (!visible) continue;
+    let sprite = bodySprites.get(b.id);
+    if (!sprite) {
+      sprite = paintBody(b, state.system);
+      bodySprites.set(b.id, sprite);
+    }
+    const x = offX + (b.cx - sprite.half - camX) * tile;
+    const y = offY + (b.cy - sprite.half - camY) * tile;
+    ctx.drawImage(sprite.canvas, Math.round(x), Math.round(y), sprite.canvas.width * state.zoom, sprite.canvas.height * state.zoom);
+  }
 }
 
 // --- Minimap ------------------------------------------------------------------------
@@ -277,6 +338,7 @@ const MINIMAP_COLORS = {
   [TERRAIN.PLANET_LAVA.id]: [255, 122, 26],
   [TERRAIN.GAS_GIANT.id]: [200, 146, 90],
   [TERRAIN.STATION.id]: [184, 192, 204],
+  [TERRAIN.MOON.id]: [140, 140, 150],
 };
 const MINIMAP_STAR_COLORS = [[255, 224, 102], [255, 106, 61], [143, 196, 255], [240, 240, 255]];
 
@@ -293,24 +355,14 @@ function drawMinimap() {
   };
 
   if (state.system) {
+    // The whole system, drawn as a little diagram: orbits, belts, bodies.
     const s = state.system;
-    const span = Math.ceil(s.radius * 2 + 6);
+    const span = s.radius * 2 + 8;
     const step = span / size;
-    minimapView = { x0: s.cx - span / 2, y0: s.cy - span / 2, step, ring: { x: s.cx, y: s.cy, r: s.radius } };
-    for (let py = 0; py < size; py++) {
-      for (let px = 0; px < size; px++) {
-        const [id] = s.tileAt(Math.floor(minimapView.x0 + px * step), Math.floor(minimapView.y0 + py * step));
-        if (MINIMAP_COLORS[id]) put(px, py, MINIMAP_COLORS[id]);
-      }
-    }
-    // Planets and stations as dots big enough to see.
-    const at = (x, y) => [Math.floor((x + 0.5 - minimapView.x0) / step), Math.floor((y + 0.5 - minimapView.y0) / step)];
-    for (const [k, [id]] of s.objects) {
-      if (id === TERRAIN.STAR.id) continue;
-      const [x, y] = k.split(",").map(Number);
-      dot(...at(x, y), 3, MINIMAP_COLORS[id]);
-    }
-    dot(Math.floor((s.cx - minimapView.x0) / step), Math.floor((s.cy - minimapView.y0) / step), 2 + s.star.sizeCode * 2, MINIMAP_STAR_COLORS[s.star.color]);
+    minimapView = { x0: -span / 2, y0: -span / 2, step, ring: { x: 0, y: 0, r: s.radius } };
+    for (let i = 0; i < size * size; i++) img.data.set([4, 5, 10, 255], i * 4);
+    minimapBase = img;
+    return;
   } else {
     const { galaxy, player } = state;
     const step = MINIMAP_STEP;
@@ -332,6 +384,38 @@ function drawMinimap() {
   minimapBase = img;
 }
 
+function drawSystemMinimap(mctx, x0, y0, step, ring) {
+  const s = state.system;
+  const mx = (x) => (x - x0) / step;
+  const my = (y) => (y - y0) / step;
+  mctx.lineWidth = 1;
+  for (const o of s.orbits) {
+    if (o.moon) continue;
+    mctx.strokeStyle = "rgba(160, 170, 200, 0.25)";
+    mctx.beginPath();
+    mctx.arc(mx(o.cx), my(o.cy), o.r / step, 0, Math.PI * 2);
+    mctx.stroke();
+  }
+  for (const b of s.belts) {
+    mctx.strokeStyle = b.sparse ? "rgba(140, 150, 170, 0.25)" : "rgba(150, 130, 110, 0.4)";
+    mctx.lineWidth = Math.max(1, (b.w * 2) / step);
+    mctx.beginPath();
+    mctx.arc(mx(0), my(0), b.r / step, 0, Math.PI * 2);
+    mctx.stroke();
+  }
+  mctx.strokeStyle = `rgba(${BORDER_COLORS[s.star.color]}, 0.6)`;
+  mctx.lineWidth = 1;
+  mctx.beginPath();
+  mctx.arc(mx(ring.x), my(ring.y), ring.r / step, 0, Math.PI * 2);
+  mctx.stroke();
+  for (const b of s.bodies) {
+    const c = b.kind === TERRAIN.STAR ? MINIMAP_STAR_COLORS[s.star.color] : MINIMAP_COLORS[b.kind.id];
+    const d = Math.max(b.kind === TERRAIN.MOON ? 1 : 2, (b.r * 2) / step);
+    mctx.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+    mctx.fillRect(Math.round(mx(b.cx) - d / 2), Math.round(my(b.cy) - d / 2), Math.ceil(d), Math.ceil(d));
+  }
+}
+
 function drawMinimapMarker() {
   minimap.hidden = !state.showMinimap;
   if (!state.showMinimap) return;
@@ -343,13 +427,7 @@ function drawMinimapMarker() {
   const mctx = minimap.getContext("2d");
   mctx.putImageData(minimapBase, 0, 0);
   const { x0, y0, step, ring } = minimapView;
-  if (ring) {
-    mctx.strokeStyle = `rgba(${BORDER_COLORS[state.system.star.color]}, 0.6)`;
-    mctx.lineWidth = 1;
-    mctx.beginPath();
-    mctx.arc((ring.x - x0) / step, (ring.y - y0) / step, ring.r / step, 0, Math.PI * 2);
-    mctx.stroke();
-  }
+  if (ring) drawSystemMinimap(mctx, x0, y0, step, ring);
   const mx = Math.floor((player.x + 0.5 - x0) / step);
   const my = Math.floor((player.y + 0.5 - y0) / step);
   mctx.fillStyle = "#40ff80";
@@ -397,6 +475,7 @@ function keyId(e) {
 }
 
 window.addEventListener("keydown", (e) => {
+  state.cruise = e.shiftKey;
   const id = keyId(e);
   const dir = KEYS[id];
   if (dir && !(e.ctrlKey || e.metaKey || e.altKey)) {
@@ -420,11 +499,12 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
+  state.cruise = e.shiftKey;
   held.delete(keyId(e));
   if (held.size === 0) stopMoving();
 });
 
-window.addEventListener("blur", () => { held.clear(); stopMoving(); });
+window.addEventListener("blur", () => { held.clear(); stopMoving(); state.cruise = false; });
 
 // Touch / click: step toward where you tapped.
 canvas.addEventListener("pointerdown", (e) => {
