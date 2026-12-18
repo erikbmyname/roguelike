@@ -11,10 +11,10 @@
 //   bodies.js and main.js).
 // - Tiles: empty space, asteroid belts and the edge of the system, streamed in chunks
 //   exactly like the star map (chunks.js), so only the area around the ship is in memory.
-import { fractalNoise } from "./noise.js?v=9";
-import { makeRng, hash2 } from "./rng.js?v=9";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=9";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=9";
+import { fractalNoise } from "./noise.js?v=10";
+import { makeRng, hash2 } from "./rng.js?v=10";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=10";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=10";
 
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
@@ -37,8 +37,8 @@ export class StarSystem extends ChunkedMap {
 
   layout(rng) {
     const sizeCode = this.star.sizeCode;
-    const starR = [3, 5, 9][sizeCode];
-    const maxR = [150, 240, 380][sizeCode];
+    const starR = [10, 16, 26][sizeCode]; // star radius in tiles
+    const maxR = [170, 270, 420][sizeCode];
     this.addBody({ kind: TERRAIN.STAR, name: this.name, cx: 0, cy: 0, r: starR, color: this.star.color });
 
     // Bigger stars hold more planets, spaced further apart.
@@ -116,7 +116,7 @@ export class StarSystem extends ChunkedMap {
       this.belts.push({ r: last + 20 + w, w, sparse: true });
       edge = last + 20 + w * 2 + 10;
     }
-    this.radius = Math.min(maxR * 1.1, Math.max(edge, [70, 120, 200][sizeCode]));
+    this.radius = Math.min(maxR * 1.1, Math.max(edge, [90, 150, 240][sizeCode]));
   }
 
   addBody(b) {

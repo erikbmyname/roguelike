@@ -1,10 +1,10 @@
-import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=9";
-import { StarSystem } from "./system.js?v=9";
-import { paintBody } from "./bodies.js?v=9";
-import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=9";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=9";
-import { hashString } from "./rng.js?v=9";
-import { BUILD } from "./build.js?v=9";
+import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=10";
+import { StarSystem } from "./system.js?v=10";
+import { paintBody } from "./bodies.js?v=10";
+import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=10";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=10";
+import { hashString } from "./rng.js?v=10";
+import { BUILD } from "./build.js?v=10";
 
 // The game has nested screens: the star map, and inside it the solar system of any star
 // (later: planet surfaces and station decks inside those). Flying over something you can
@@ -283,11 +283,11 @@ function drawSystemBorder(camX, camY, tile, offX, offY) {
   }
   // The star's light, fading out over the inner system.
   const starR = s.bodies[0].r * tile;
-  const glow = ctx.createRadialGradient(sx(0), sy(0), starR * 0.8, sx(0), sy(0), starR * 6);
-  glow.addColorStop(0, `rgba(${rgb}, 0.35)`);
+  const glow = ctx.createRadialGradient(sx(0), sy(0), starR * 0.8, sx(0), sy(0), starR * 4);
+  glow.addColorStop(0, `rgba(${rgb}, 0.3)`);
   glow.addColorStop(1, `rgba(${rgb}, 0)`);
   ctx.fillStyle = glow;
-  ctx.fillRect(sx(0) - starR * 6, sy(0) - starR * 6, starR * 12, starR * 12);
+  ctx.fillRect(sx(0) - starR * 4, sy(0) - starR * 4, starR * 8, starR * 8);
   ctx.strokeStyle = `rgba(${rgb}, 0.6)`;
   ctx.lineWidth = state.zoom;
   ctx.setLineDash([tile * 0.6, tile * 0.6]);

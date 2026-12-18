@@ -62,10 +62,10 @@ permanently, so memory stays flat however far you fly. The HUD shows how many ch
 ### Solar systems
 
 A system is built from its star's seed when you enter it, so the same star always holds the
-same layout. Systems are big: roughly 120 tiles in radius around a dwarf, 200 around a normal
-star and 300 around a giant. Hold Shift to cruise 4 tiles per step.
+same layout. Systems are big: roughly 140 tiles in radius around a dwarf, 220 around a normal
+star and 320 around a giant. Hold Shift to cruise 4 tiles per step.
 
-- **The star** is 6, 10 or 18 tiles across, with granulation, sunspots, flares and a glow.
+- **The star** is 20, 32 or 52 tiles across (160 to 416 px), with granulation, sunspots, flares and a glow.
 - **Planets** sit on orbits that widen outward: volcanic and rocky worlds close in, gas giants
   and ice worlds further out. They're 2 to 14 tiles across, lit from the star's side, and some
   gas giants (and the odd ice world) have rings.

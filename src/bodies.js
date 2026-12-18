@@ -5,9 +5,9 @@
 //
 // These canvases can be large (a giant star is 144x144), so main.js only asks for the
 // ones near the screen and forgets them again when the ship flies away.
-import { fractalNoise } from "./noise.js?v=9";
-import { makeRng } from "./rng.js?v=9";
-import { TERRAIN } from "./tiles.js?v=9";
+import { fractalNoise } from "./noise.js?v=10";
+import { makeRng } from "./rng.js?v=10";
+import { TERRAIN } from "./tiles.js?v=10";
 
 const PX = 8; // pixels per tile
 
@@ -110,13 +110,15 @@ export function paintBody(body, system) {
           continue;
         }
         // Limb darkening plus boiling granulation.
-        const gran = noise(x, y, Math.max(2, R / 6), 3) - 0.5;
-        const v = dd * 0.85 + gran * 0.5;
+        // Fine granulation cells on top of a few big slow-moving patches.
+        const gran = noise(x, y, Math.max(2, Math.min(R / 6, 7)), 3) - 0.5;
+        const patch = noise(x, y, Math.max(4, R / 2.5), 2, 9) - 0.5;
+        const v = dd * dd * 0.9 + gran * 0.45 + patch * 0.3;
         const idx = Math.max(0, Math.min(4, Math.floor(v * 4.2)));
         c.set(x, y, colors[idx]);
       }
       // Sunspots.
-      for (let i = 0; i < 2 + Math.floor(R / 12); i++) {
+      for (let i = 0; i < 2 + Math.floor(R / 40); i++) {
         const a = rng() * Math.PI * 2, rr = rng() * R * 0.6, sr = 1 + rng() * R * 0.06;
         const sx = mid + Math.cos(a) * rr, sy = mid + Math.sin(a) * rr;
         for (let y = Math.floor(sy - sr); y <= sy + sr; y++) for (let x = Math.floor(sx - sr); x <= sx + sr; x++) {
