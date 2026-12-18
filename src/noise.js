@@ -1,5 +1,5 @@
 // 2D value noise with fractal octaves. Simple, dependency-free, deterministic.
-import { hash2 } from "./rng.js?v=6";
+import { hash2 } from "./rng.js?v=7";
 
 function smooth(t) {
   return t * t * (3 - 2 * t);

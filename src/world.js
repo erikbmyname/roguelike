@@ -9,21 +9,21 @@
 //   1. Star systems: space is divided into SYSTEM_CELL x SYSTEM_CELL cells; some cells hold
 //      a system (a 1x1, 2x2 or 4x4-tile star with planets and maybe a station), seeded from
 //      the cell coordinates. A system's border radius grows with its star.
-//   2. Asteroid fields: a slow noise mask decides where fields are, a fast one places rocks.
+//   2. Asteroid belts: rings of rock and debris inside some star systems.
 //   3. Nebulas: soft clouds of coloured gas.
 //   4. Empty space with background stars.
-import { fractalNoise } from "./noise.js?v=6";
-import { makeRng, hash2 } from "./rng.js?v=6";
+import { fractalNoise } from "./noise.js?v=7";
+import { makeRng, hash2 } from "./rng.js?v=7";
 
 // Every tile type. `walkable` decides if the ship can fly through it. `object` tiles
-// (stars, planets, stations) are drawn on top of the space background behind them.
+// (stars, planets, stations, asteroids) are drawn on top of the space background behind them.
 export const TERRAIN = {
   SPACE: { id: 0, name: "Deep space", walkable: true, variants: 16 },
   // Nebulas have 8 sprite variants: 4 density levels x 2 patterns, so clouds fade in at the edges.
   NEBULA_RED: { id: 1, name: "Crimson nebula", walkable: true, variants: 8 },
   NEBULA_BLUE: { id: 2, name: "Azure nebula", walkable: true, variants: 8 },
-  DUST: { id: 3, name: "Asteroid debris", walkable: true },
-  ASTEROID: { id: 4, name: "Asteroid", walkable: false },
+  DUST: { id: 3, name: "Asteroid debris", walkable: true, object: true },
+  ASTEROID: { id: 4, name: "Asteroid", walkable: false, object: true },
   STAR: { id: 5, name: "Star", walkable: false, object: true },
   PLANET_ROCK: { id: 6, name: "Rocky planet", walkable: true, object: true },
   PLANET_ICE: { id: 7, name: "Ice planet", walkable: true, object: true },
@@ -110,8 +110,21 @@ export function systemInCell(seed, cx, cy) {
       if (!objects.has(sx + "," + p.y)) objects.set(sx + "," + p.y, [TERRAIN.STATION.id, Math.floor(rng() * 4)]);
     }
     const outer = planets.length ? Math.max(...planets.map((p) => p.orbit)) : orbit;
-    const radius = Math.min(maxRadius, Math.max(outer + 2.5, [6, 9, 14][sizeCode]));
-    system = { x: centerX, y: centerY, size, sizeCode, radius, name: systemName(rng), starVariant: color, planets, objects };
+    let radius = Math.min(maxRadius, Math.max(outer + 2.5, [6, 9, 14][sizeCode]));
+    const name = systemName(rng);
+
+    // Asteroid belts: rings of rock in a wide gap between planet orbits, or just past the
+    // outermost planet. Bigger systems are more likely to have one, and giants can have two.
+    const belts = [];
+    const edges = [size / 2 + 1, ...planets.map((p) => p.orbit).sort((a, b) => a - b), radius - 0.5];
+    const gaps = [];
+    for (let i = 0; i < edges.length - 1; i++) if (edges[i + 1] - edges[i] >= 3.5) gaps.push([edges[i], edges[i + 1]]);
+    const beltCount = rng() < 0.35 + sizeCode * 0.25 ? (sizeCode === 2 && rng() < 0.4 ? 2 : 1) : 0;
+    for (let b = 0; b < beltCount && gaps.length; b++) {
+      const [lo, hi] = gaps.splice(Math.floor(rng() * gaps.length), 1)[0];
+      belts.push({ r: (lo + hi) / 2, w: Math.min(1.5 + sizeCode * 0.5, (hi - lo) / 2 - 1) });
+    }
+    system = { x: centerX, y: centerY, size, sizeCode, radius, name, starVariant: color, planets, belts, objects };
   }
   systemCache.set(key, system);
   return system;
@@ -126,23 +139,28 @@ export function systemAt(seed, x, y) {
 // Returns [terrain id, sprite variant] for one tile, straight from the seed. No caching.
 export function generateTile(seed, x, y) {
   const system = systemAt(seed, x, y);
-  return (system && system.objects.get(x + "," + y)) || generateBackground(seed, x, y, system);
+  return (system && (system.objects.get(x + "," + y) || beltTile(seed, x, y, system))) || generateBackground(seed, x, y);
 }
 
-// The space behind any object: nebula, asteroid field or empty space.
-export function generateBackground(seed, x, y, system = systemAt(seed, x, y)) {
-  const variant = Math.floor(hash2(x, y, seed + 7) * 4);
-  const inSystem = system && Math.hypot(x + 0.5 - system.x, y + 0.5 - system.y) <= system.radius;
-
-  if (!inSystem) {
-    const field = fractalNoise(x, y, seed ^ 0xa57, { scale: 160, octaves: 3 });
-    if (field > 0.64) {
-      const rock = fractalNoise(x, y, seed ^ 0x40c, { scale: 6, octaves: 2 });
-      if (rock > 0.6 - (field - 0.64) * 1.2) return [TERRAIN.ASTEROID.id, variant];
-      return [TERRAIN.DUST.id, variant];
-    }
+// Asteroids only exist in belts inside star systems: rocks among debris. Null if (x, y)
+// isn't in a belt.
+function beltTile(seed, x, y, system) {
+  if (!system.belts.length) return null;
+  const d = Math.hypot(x + 0.5 - system.x, y + 0.5 - system.y);
+  for (const belt of system.belts) {
+    const off = Math.abs(d - belt.r);
+    if (off > belt.w) continue;
+    const variant = Math.floor(hash2(x, y, seed + 7) * 4);
+    const rock = fractalNoise(x, y, seed ^ 0x40c, { scale: 4, octaves: 2 });
+    // Rocks are densest in the middle of the belt and thin out towards its edges.
+    return [rock > 0.5 + (off / belt.w) * 0.2 ? TERRAIN.ASTEROID.id : TERRAIN.DUST.id, variant];
   }
+  return null;
+}
 
+// The space behind any object: nebula or empty space.
+export function generateBackground(seed, x, y) {
+  const variant = Math.floor(hash2(x, y, seed + 7) * 4);
   const gas = fractalNoise(x, y, seed ^ 0x6a5, { scale: 90, octaves: 5 });
   if (gas > 0.6) {
     const hue = fractalNoise(x, y, seed ^ 0x707, { scale: 300, octaves: 2 });

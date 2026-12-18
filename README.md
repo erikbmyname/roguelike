@@ -43,8 +43,9 @@ Every tile is a pure function of `(seed, x, y)`, in layers:
    Bigger stars get more planets on wider orbits, so their border is bigger: roughly 10, 15
    and 22 tiles in radius on average. Each system is drawn with a faint glow and a dashed
    border ring in its star's colour, and the ring brightens while you're inside.
-2. **Asteroid fields.** A slow noise mask marks where fields are; a fast one places rocks
-   (impassable) among debris (passable).
+2. **Asteroid belts.** About a third of systems (more of the big ones) have a ring of rock
+   in a wide gap between planet orbits; giants can have two. Rocks block the ship, and the
+   debris between them can be flown through. There are no asteroids in interstellar space.
 3. **Nebulas.** Crimson and azure clouds whose density fades in at the edges.
 4. **Empty space**, mostly black with a sparse scatter of dim stars (about one per four
    tiles) and the odd bright one that twinkles.

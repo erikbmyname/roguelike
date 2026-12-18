@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=6";
-import { makeRng } from "./rng.js?v=6";
+import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=7";
+import { makeRng } from "./rng.js?v=7";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -107,13 +107,13 @@ const terrainPainters = {
   [TERRAIN.NEBULA_BLUE.id]: (rng, v) =>
     nebula(rng, v, [["#060c18", "#08101e"], ["#0a1628", "#0d1b30"], ["#0f203a", "#132644"], ["#152b4c", "#1a3256"]]),
   [TERRAIN.DUST.id](rng) {
-    const [p] = starfield(rng);
+    const p = new Pixels(); // transparent: drawn over the background
     const bits = 2 + Math.floor(rng() * 3);
     for (let i = 0; i < bits; i++) p.set(Math.floor(rng() * 8), Math.floor(rng() * 8), rng() < 0.5 ? "#6b5e52" : "#4a423b");
     return p;
   },
   [TERRAIN.ASTEROID.id](rng) {
-    const [p] = starfield(rng);
+    const p = new Pixels();
     // A lumpy rock: a disc with a randomly bumpy edge and a couple of craters.
     const c = 3.5, r0 = 2.6 + rng() * 0.8;
     const bumps = Array.from({ length: 8 }, () => rng() * 1.1 - 0.4);

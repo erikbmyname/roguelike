@@ -1,7 +1,7 @@
-import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=6";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=6";
-import { hashString } from "./rng.js?v=6";
-import { BUILD } from "./build.js?v=6";
+import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=7";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=7";
+import { hashString } from "./rng.js?v=7";
+import { BUILD } from "./build.js?v=7";
 
 // Minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the player, one pixel per
 // MINIMAP_STEP tiles. It samples the noise directly, so it never loads chunks.

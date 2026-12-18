@@ -1,2 +1,2 @@
 // Build number, shown in the corner of the game. Bumped by tools/bump-build.sh.
-export const BUILD = 6;
+export const BUILD = 7;
