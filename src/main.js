@@ -1,11 +1,11 @@
-import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=11";
-import { StarSystem } from "./system.js?v=11";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=11";
-import { paintBody } from "./bodies.js?v=11";
-import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=11";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=11";
-import { hashString } from "./rng.js?v=11";
-import { BUILD } from "./build.js?v=11";
+import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=12";
+import { StarSystem } from "./system.js?v=12";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=12";
+import { paintBody } from "./bodies.js?v=12";
+import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=12";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=12";
+import { hashString } from "./rng.js?v=12";
+import { BUILD } from "./build.js?v=12";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -17,7 +17,8 @@ const MINIMAP_SPAN = 512;
 const MINIMAP_STEP = 4;
 
 const canvas = document.getElementById("view");
-const ctx = canvas.getContext("2d");
+// alpha: false lets the browser skip blending the game canvas with the page behind it.
+const ctx = canvas.getContext("2d", { alpha: false });
 const minimap = document.getElementById("minimap");
 const hud = document.getElementById("hud");
 const log = document.getElementById("log");
@@ -247,7 +248,89 @@ function resize() {
 
 const BORDER_COLORS = ["255, 224, 102", "255, 106, 61", "143, 196, 255", "220, 228, 240"];
 
+// Rendering is batched: render() asks for a redraw, and the browser runs draw() once before
+// its next paint however many times render() was called in between.
+let renderQueued = false;
 function render() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(flushRender);
+}
+function flushRender() {
+  if (!renderQueued) return;
+  renderQueued = false;
+  draw();
+}
+
+// Each loaded chunk is painted once into its own small canvas (8 px per tile), and frames
+// are drawn from those: a few dozen drawImage calls per frame instead of one or two per
+// tile. The canvas lives on the chunk object, so it goes away with the chunk; canvases for
+// chunks that scrolled off screen are dropped sooner (see pruneChunkCanvases).
+const CHUNK_PX = CHUNK_SIZE * SPRITE_SIZE;
+
+// Pixels of an 8x8 sprite canvas as 32-bit RGBA words, read once and cached.
+const spritePixels = new WeakMap();
+function pixelsOf(sprite) {
+  let px = spritePixels.get(sprite);
+  if (!px) {
+    px = new Uint32Array(sprite.getContext("2d").getImageData(0, 0, SPRITE_SIZE, SPRITE_SIZE).data.buffer);
+    spritePixels.set(sprite, px);
+  }
+  return px;
+}
+
+// Copies an 8x8 sprite into a chunk's pixel buffer, skipping transparent pixels.
+function blit(out, sprite, x0, y0) {
+  const px = pixelsOf(sprite);
+  for (let y = 0; y < SPRITE_SIZE; y++) {
+    const row = (y0 + y) * CHUNK_PX + x0;
+    for (let x = 0; x < SPRITE_SIZE; x++) {
+      const p = px[y * SPRITE_SIZE + x];
+      if (p >>> 24) out[row + x] = p;
+    }
+  }
+}
+
+function chunkCanvas(map, cx, cy) {
+  const chunk = map.getChunk(cx, cy);
+  if (chunk.canvas) return chunk;
+  // Build the chunk's pixels in a plain array and upload them in one go: much faster than
+  // a thousand small drawImage calls.
+  const c = document.createElement("canvas");
+  c.width = c.height = CHUNK_PX;
+  const g = c.getContext("2d");
+  const img = g.createImageData(CHUNK_PX, CHUNK_PX);
+  const out = new Uint32Array(img.data.buffer);
+  const { sprites } = state;
+  const twinkles = [];
+  for (let i = 0; i < chunk.tiles.length; i++) {
+    const x = (i % CHUNK_SIZE) * SPRITE_SIZE, y = Math.floor(i / CHUNK_SIZE) * SPRITE_SIZE;
+    const behind = chunk.behind.get(i);
+    if (behind) blit(out, sprites.terrain[behind[0]][behind[1]], x, y);
+    const id = chunk.tiles[i], v = chunk.variant[i];
+    blit(out, sprites.terrain[id][v], x, y);
+    // Remember which tiles have a background star, so twinkling only touches those.
+    if (id === TERRAIN.SPACE.id && v >= 12) twinkles.push(i);
+  }
+  g.putImageData(img, 0, 0);
+  chunk.canvas = c;
+  chunk.twinkles = twinkles;
+  return chunk;
+}
+
+function pruneChunkCanvases(map, c0x, c0y, c1x, c1y) {
+  for (const [k, chunk] of map.chunks) {
+    if (!chunk.canvas) continue;
+    const comma = k.indexOf(",");
+    const cx = +k.slice(0, comma), cy = +k.slice(comma + 1);
+    if (cx < c0x - 1 || cx > c1x + 1 || cy < c0y - 1 || cy > c1y + 1) chunk.canvas = chunk.twinkles = null;
+  }
+}
+
+let lastUnload = null;
+let lastDrawnMap = null;
+
+function draw() {
   if (!state.map) return;
   ctx.imageSmoothingEnabled = false;
   const tile = SPRITE_SIZE * state.zoom;
@@ -262,18 +345,29 @@ function render() {
   ctx.fillStyle = "#0b0b10";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const { map, sprites } = state;
-  for (let sy = 0; sy < rows; sy++) {
-    for (let sx = 0; sx < cols; sx++) {
-      const wx = camX + sx;
-      const wy = camY + sy;
-      const [id, variant, behind] = map.tileAt(wx, wy);
-      if (behind) ctx.drawImage(sprites.terrain[behind[0]][behind[1]], offX + sx * tile, offY + sy * tile, tile, tile);
-      // Background stars occasionally dim for a beat, a few at a time.
-      const twinkles = id === TERRAIN.SPACE.id && ((wx * 7 + wy * 13 + state.twinkle) & 7) === 0;
-      const sprite = twinkles ? sprites.twinkle[variant] : sprites.terrain[id][variant];
-      ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
+  const c0x = Math.floor(camX / CHUNK_SIZE), c1x = Math.floor((camX + cols - 1) / CHUNK_SIZE);
+  const c0y = Math.floor(camY / CHUNK_SIZE), c1y = Math.floor((camY + rows - 1) / CHUNK_SIZE);
+  const chunkPx = CHUNK_SIZE * tile;
+  for (let cy = c0y; cy <= c1y; cy++) {
+    for (let cx = c0x; cx <= c1x; cx++) {
+      const chunk = chunkCanvas(map, cx, cy);
+      const x = offX + (cx * CHUNK_SIZE - camX) * tile;
+      const y = offY + (cy * CHUNK_SIZE - camY) * tile;
+      ctx.drawImage(chunk.canvas, x, y, chunkPx, chunkPx);
+      // Background stars occasionally dim for a beat, a few at a time. Not worth drawing
+      // when zoomed far out, where a star is a single screen pixel.
+      if (state.zoom > 2) for (const i of chunk.twinkles) {
+        const lx = i % CHUNK_SIZE, ly = Math.floor(i / CHUNK_SIZE);
+        const wx = cx * CHUNK_SIZE + lx, wy = cy * CHUNK_SIZE + ly;
+        if (((wx * 7 + wy * 13 + state.twinkle) & 7) !== 0) continue;
+        ctx.drawImage(sprites.twinkle[chunk.variant[i]], x + lx * tile, y + ly * tile, tile, tile);
+      }
     }
   }
+  pruneChunkCanvases(map, c0x, c0y, c1x, c1y);
+  // Switching screens: drop the painted chunks of the screen we just left.
+  if (lastDrawnMap && lastDrawnMap !== map) for (const chunk of lastDrawnMap.chunks.values()) chunk.canvas = chunk.twinkles = null;
+  lastDrawnMap = map;
   if (state.system) {
     drawSystemBorder(camX, camY, tile, offX, offY);
     drawBodies(camX, camY, cols, rows, tile, offX, offY);
@@ -283,9 +377,14 @@ function render() {
   const py = offY + (state.player.y - camY) * tile;
   ctx.drawImage(sprites.ship[state.facing], px, py, tile, tile);
 
-  // Keep the chunks on screen plus a one-chunk margin; forget everything else.
+  // Keep the chunks on screen plus a one-chunk margin; forget everything else. Only worth
+  // checking when the ship enters a new chunk or the zoom changes.
   const keepRadius = Math.ceil(Math.max(cols, rows) / 2 / CHUNK_SIZE) + 1;
-  map.unloadFar(state.player.x, state.player.y, keepRadius);
+  const unloadKey = `${Math.floor(state.player.x / CHUNK_SIZE)},${Math.floor(state.player.y / CHUNK_SIZE)},${keepRadius},${state.layer}`;
+  if (unloadKey !== lastUnload) {
+    lastUnload = unloadKey;
+    map.unloadFar(state.player.x, state.player.y, keepRadius);
+  }
   let where, memory;
   if (state.system) {
     where = `${state.system.name} system   Pos: ${state.player.x},${state.player.y}`;
@@ -303,6 +402,11 @@ function render() {
   const here = map.terrainAt(state.player.x, state.player.y);
   const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name
     : here === TERRAIN.REGION ? "" : here.name;
+  // Rough image memory: painted chunks plus big body sprites (4 bytes per pixel).
+  let imagePx = 0, painted = 0;
+  for (const c of map.chunks.values()) if (c.canvas) { painted++; imagePx += CHUNK_PX * CHUNK_PX; }
+  for (const sp of bodySprites.values()) imagePx += sp.canvas.width * sp.canvas.height;
+  memory += `   Painted chunks: ${painted}   Images ≈ ${((imagePx * 4) / 1048576).toFixed(1)} MB`;
   hud.textContent =
     `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}${state.cruise ? "   CRUISE" : ""}\n` +
     `${memory}   Build ${BUILD}`;
@@ -345,14 +449,32 @@ function drawSystemBorder(camX, camY, tile, offX, offY) {
 const bodySprites = new Map(); // body id -> { canvas, half }
 const SPRITE_KEEP_MARGIN = 40; // tiles past the screen edge before a sprite is dropped
 
+const idleQueue = new Set();
+const requestIdle = window.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 30));
+function paintWhenIdle(body) {
+  if (idleQueue.has(body)) return;
+  idleQueue.add(body);
+  const system = state.system;
+  requestIdle(() => {
+    idleQueue.delete(body);
+    // Skip if we've left the system or it got painted for a visible frame meanwhile.
+    if (state.system !== system || bodySprites.has(body.id)) return;
+    bodySprites.set(body.id, paintBody(body, system));
+  });
+}
+
 function drawBodies(camX, camY, cols, rows, tile, offX, offY) {
   for (const b of state.system.bodies) {
     const visible = b.cx + b.drawR >= camX && b.cx - b.drawR <= camX + cols && b.cy + b.drawR >= camY && b.cy - b.drawR <= camY + rows;
     const near = b.cx + b.drawR >= camX - SPRITE_KEEP_MARGIN && b.cx - b.drawR <= camX + cols + SPRITE_KEEP_MARGIN &&
       b.cy + b.drawR >= camY - SPRITE_KEEP_MARGIN && b.cy - b.drawR <= camY + rows + SPRITE_KEEP_MARGIN;
     if (!near) { bodySprites.delete(b.id); continue; }
-    if (!visible) continue;
     let sprite = bodySprites.get(b.id);
+    if (!visible) {
+      // Coming up soon: paint it while the browser is idle, so it's ready when it scrolls in.
+      if (!sprite) paintWhenIdle(b);
+      continue;
+    }
     if (!sprite) {
       sprite = paintBody(b, state.system);
       bodySprites.set(b.id, sprite);
@@ -477,11 +599,21 @@ function drawMinimapMarker() {
   const far = MINIMAP_SPAN / 4;
   const stale = !state.system && minimapView?.center &&
     (Math.abs(player.x - minimapView.center.x) > far || Math.abs(player.y - minimapView.center.y) > far);
-  if (!minimapBase || stale) drawMinimap();
+  if (!minimapBase || stale) {
+    drawMinimap();
+    // Bake the background (and the system diagram) into a canvas once; frames then only
+    // copy it and draw the ship's marker.
+    const base = document.createElement("canvas");
+    base.width = minimapBase.width;
+    base.height = minimapBase.height;
+    const bctx = base.getContext("2d");
+    bctx.putImageData(minimapBase, 0, 0);
+    if (minimapView.ring) drawSystemMinimap(bctx, minimapView.x0, minimapView.y0, minimapView.step, minimapView.ring);
+    minimapBase = base;
+  }
   const mctx = minimap.getContext("2d");
-  mctx.putImageData(minimapBase, 0, 0);
-  const { x0, y0, step, ring } = minimapView;
-  if (ring) drawSystemMinimap(mctx, x0, y0, step, ring);
+  mctx.drawImage(minimapBase, 0, 0);
+  const { x0, y0, step } = minimapView;
   const mx = Math.floor((player.x + 0.5 - x0) / step);
   const my = Math.floor((player.y + 0.5 - y0) / step);
   mctx.fillStyle = "#40ff80";
@@ -572,9 +704,15 @@ document.getElementById("new-world").addEventListener("click", () => newWorld(Ma
 
 window.addEventListener("resize", resize);
 // Background stars twinkle: flip the animation frame a couple of times a second.
-setInterval(() => { state.twinkle = (state.twinkle + 1) & 7; render(); }, 700);
+// Skipped while the tab is hidden, so a background tab costs nothing.
+setInterval(() => {
+  if (document.hidden) return;
+  state.twinkle = (state.twinkle + 1) & 7;
+  render();
+}, 700);
 newWorld(seedFromUrl());
 resize();
 
 // Exposed for debugging in the browser console.
+window.__flush = flushRender; // lets tests draw synchronously
 window.game = { state, newWorld, tryMove, enterSystem, enterSector, leave, currentAction };

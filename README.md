@@ -53,6 +53,8 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/main.js` | Screens, Enter/Leave, input, camera, rendering, minimap, message log |
 | `src/build.js` | Build number shown in the HUD |
 
+See [PERFORMANCE.md](PERFORMANCE.md) for how rendering and memory are kept cheap.
+
 ### The galaxy
 
 `region.js` defines the galaxy as a density field: a bright central bulge, 2 to 4
