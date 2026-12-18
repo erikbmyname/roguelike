@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=5";
-import { makeRng } from "./rng.js?v=5";
+import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=6";
+import { makeRng } from "./rng.js?v=6";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -50,21 +50,27 @@ class Pixels {
 
 // --- Space backgrounds ---------------------------------------------------------------
 
-const STAR_PIXELS = ["#ffffff", "#cfd8ff", "#ffe9b0", "#9aa6c8"];
+const DIM_STARS = ["#272b3d", "#2f3348", "#33302a"];
+const BRIGHT_STARS = ["#cfd8ff", "#ffe9b0", "#ffffff"];
 
-// Black with a few faint background stars. Returns [pixels, brightStar] so the
-// twinkle frame can dim that one star.
-function starfield(rng, base = "#05060c", count = 1 + Math.floor(rng() * 3)) {
+// Black with at most one background star. Returns [pixels, star] so the twinkle frame
+// can dim that star. `star` is null, "dim" or "bright".
+function starfield(rng, base = "#05060c", star = null) {
   const p = new Pixels();
   p.fill(base);
-  let bright = null;
-  for (let i = 0; i < count; i++) {
-    const x = Math.floor(rng() * 8);
-    const y = Math.floor(rng() * 8);
-    p.set(x, y, STAR_PIXELS[Math.floor(rng() * STAR_PIXELS.length)]);
-    if (!bright) bright = { x, y };
-  }
-  return [p, bright];
+  if (!star) return [p, null];
+  const x = Math.floor(rng() * 8);
+  const y = Math.floor(rng() * 8);
+  const colors = star === "bright" ? BRIGHT_STARS : DIM_STARS;
+  p.set(x, y, colors[Math.floor(rng() * colors.length)]);
+  return [p, { x, y }];
+}
+
+// Empty space has 16 variants: most are black, a few have one dim star, one has a bright
+// star. That keeps the background calm, about one star per four tiles.
+export const SPACE_VARIANTS = 16;
+function spaceStar(v) {
+  return v === 15 ? "bright" : v >= 12 ? "dim" : null;
 }
 
 // Soft gas. v = density level * 2 + pattern; denser clouds are brighter and hide the stars.
@@ -72,7 +78,7 @@ function starfield(rng, base = "#05060c", count = 1 + Math.floor(rng() * 3)) {
 function nebula(rng, v, levels) {
   const level = v >> 1;
   const [base, light] = levels[level];
-  const [p] = starfield(rng, base, level < 2 ? 1 : 0);
+  const [p] = starfield(rng, base, level === 0 && v % 2 === 0 ? "dim" : null);
   for (let i = 0; i < 64; i++) if (p.data[i] === base && rng() < 0.3) p.data[i] = light;
   return p;
 }
@@ -95,19 +101,19 @@ function disc(p, r, light, mid, dark, rng, detail) {
 
 // One painter per terrain type: (rng, variant) -> Pixels.
 const terrainPainters = {
-  [TERRAIN.SPACE.id]: (rng) => starfield(rng)[0],
+  [TERRAIN.SPACE.id]: (rng, v) => starfield(rng, "#05060c", spaceStar(v))[0],
   [TERRAIN.NEBULA_RED.id]: (rng, v) =>
     nebula(rng, v, [["#10060e", "#160810"], ["#1c0818", "#240b1e"], ["#2a0d24", "#33102b"], ["#3a1230", "#441638"]]),
   [TERRAIN.NEBULA_BLUE.id]: (rng, v) =>
     nebula(rng, v, [["#060c18", "#08101e"], ["#0a1628", "#0d1b30"], ["#0f203a", "#132644"], ["#152b4c", "#1a3256"]]),
   [TERRAIN.DUST.id](rng) {
-    const [p] = starfield(rng, "#05060c", 1);
+    const [p] = starfield(rng);
     const bits = 2 + Math.floor(rng() * 3);
     for (let i = 0; i < bits; i++) p.set(Math.floor(rng() * 8), Math.floor(rng() * 8), rng() < 0.5 ? "#6b5e52" : "#4a423b");
     return p;
   },
   [TERRAIN.ASTEROID.id](rng) {
-    const [p] = starfield(rng, "#05060c", 1);
+    const [p] = starfield(rng);
     // A lumpy rock: a disc with a randomly bumpy edge and a couple of craters.
     const c = 3.5, r0 = 2.6 + rng() * 0.8;
     const bumps = Array.from({ length: 8 }, () => rng() * 1.1 - 0.4);
@@ -269,13 +275,13 @@ export function buildSprites(seed) {
     const rng = makeRng(seed + t.id * 7919);
     return Array.from({ length: t.variants ?? VARIANTS }, (_, v) => terrainPainters[t.id](rng, v).toCanvas());
   });
-  // Twinkle frames for empty space: the same starfield with its first star dimmed.
-  // Same rng sequence as the SPACE painter above, so frame v matches variant v.
+  // Twinkle frame for empty space: the same starfield with its star dimmed. Same rng
+  // sequence as the SPACE painter above, so frame v matches variant v.
   const twinkle = [];
   const rng = makeRng(seed + TERRAIN.SPACE.id * 7919);
-  for (let v = 0; v < VARIANTS; v++) {
-    const [p, bright] = starfield(rng);
-    if (bright) p.set(bright.x, bright.y, "#2a2e44");
+  for (let v = 0; v < SPACE_VARIANTS; v++) {
+    const [p, star] = starfield(rng, "#05060c", spaceStar(v));
+    if (star) p.set(star.x, star.y, "#141724");
     twinkle[v] = p.toCanvas();
   }
   return { terrain, twinkle, ship: buildShip() };

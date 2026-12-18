@@ -46,7 +46,8 @@ Every tile is a pure function of `(seed, x, y)`, in layers:
 2. **Asteroid fields.** A slow noise mask marks where fields are; a fast one places rocks
    (impassable) among debris (passable).
 3. **Nebulas.** Crimson and azure clouds whose density fades in at the edges.
-4. **Empty space**, with background stars that twinkle.
+4. **Empty space**, mostly black with a sparse scatter of dim stars (about one per four
+   tiles) and the odd bright one that twinkles.
 
 The map is split into 32x32-tile chunks that are generated when they come into view and
 dropped when they're more than one chunk past the edge of the screen. Coming back rebuilds a

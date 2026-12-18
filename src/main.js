@@ -1,7 +1,7 @@
-import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=5";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=5";
-import { hashString } from "./rng.js?v=5";
-import { BUILD } from "./build.js?v=5";
+import { World, generateTile, systemInCell, CHUNK_SIZE, SYSTEM_CELL, TERRAIN } from "./world.js?v=6";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=6";
+import { hashString } from "./rng.js?v=6";
+import { BUILD } from "./build.js?v=6";
 
 // Minimap covers MINIMAP_SPAN x MINIMAP_SPAN tiles around the player, one pixel per
 // MINIMAP_STEP tiles. It samples the noise directly, so it never loads chunks.
@@ -142,8 +142,8 @@ function render() {
       const wy = camY + sy;
       const [id, variant, behind] = world.tileAt(wx, wy);
       if (behind) ctx.drawImage(sprites.terrain[behind[0]][behind[1]], offX + sx * tile, offY + sy * tile, tile, tile);
-      // About a quarter of empty-space tiles swap to their twinkle frame each beat.
-      const twinkles = id === TERRAIN.SPACE.id && ((wx * 7 + wy * 13 + state.twinkle) & 3) === 0;
+      // Background stars occasionally dim for a beat, a few at a time.
+      const twinkles = id === TERRAIN.SPACE.id && ((wx * 7 + wy * 13 + state.twinkle) & 7) === 0;
       const sprite = twinkles ? sprites.twinkle[variant] : sprites.terrain[id][variant];
       ctx.drawImage(sprite, offX + sx * tile, offY + sy * tile, tile, tile);
     }
@@ -352,7 +352,7 @@ document.getElementById("new-world").addEventListener("click", () => newWorld(Ma
 
 window.addEventListener("resize", resize);
 // Background stars twinkle: flip the animation frame a couple of times a second.
-setInterval(() => { state.twinkle = (state.twinkle + 1) & 3; render(); }, 600);
+setInterval(() => { state.twinkle = (state.twinkle + 1) & 7; render(); }, 700);
 newWorld(seedFromUrl());
 resize();
 

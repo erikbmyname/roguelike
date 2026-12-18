@@ -12,13 +12,13 @@
 //   2. Asteroid fields: a slow noise mask decides where fields are, a fast one places rocks.
 //   3. Nebulas: soft clouds of coloured gas.
 //   4. Empty space with background stars.
-import { fractalNoise } from "./noise.js?v=5";
-import { makeRng, hash2 } from "./rng.js?v=5";
+import { fractalNoise } from "./noise.js?v=6";
+import { makeRng, hash2 } from "./rng.js?v=6";
 
 // Every tile type. `walkable` decides if the ship can fly through it. `object` tiles
 // (stars, planets, stations) are drawn on top of the space background behind them.
 export const TERRAIN = {
-  SPACE: { id: 0, name: "Deep space", walkable: true },
+  SPACE: { id: 0, name: "Deep space", walkable: true, variants: 16 },
   // Nebulas have 8 sprite variants: 4 density levels x 2 patterns, so clouds fade in at the edges.
   NEBULA_RED: { id: 1, name: "Crimson nebula", walkable: true, variants: 8 },
   NEBULA_BLUE: { id: 2, name: "Azure nebula", walkable: true, variants: 8 },
@@ -149,7 +149,8 @@ export function generateBackground(seed, x, y, system = systemAt(seed, x, y)) {
     const density = Math.min(3, Math.floor((gas - 0.6) / 0.035));
     return [(hue < 0.5 ? TERRAIN.NEBULA_RED : TERRAIN.NEBULA_BLUE).id, density * 2 + (variant & 1)];
   }
-  return [TERRAIN.SPACE.id, variant];
+  // Empty space has 16 variants (mostly starless), see sprites.js.
+  return [TERRAIN.SPACE.id, Math.floor(hash2(x, y, seed + 11) * 16)];
 }
 
 // --- Chunked world ----------------------------------------------------------------
