@@ -16,6 +16,7 @@ python3 -m http.server 8000
 (Opening the file directly with `file://` won't work, because browsers block ES modules there.)
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
+Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
 `+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
@@ -23,44 +24,49 @@ The seed is in the URL (`?seed=...`), so the same link always gives the same gal
 
 ## How it works
 
+The game is a stack of screens you fly *into* and back *out of*:
+
+- **Star map**: an endless field of stars and nebulas. Fly onto a star and press Enter (or the
+  green button) to enter its solar system.
+- **Solar system**: the star (1, 2 or 4 tiles across by size), planets on orbits, sometimes a
+  station and asteroid belts, inside a dashed border. Press Esc (or the red button) to go back
+  to the star map, where you reappear on the same star.
+- **Later**: planet surfaces and station decks, entered with the same Enter button while over a
+  planet or station (it already shows up there, and says it's coming later).
+
 | File | What it does |
 | --- | --- |
 | `src/rng.js` | Seeded random numbers and coordinate hashing |
 | `src/noise.js` | Fractal value noise |
-| `src/world.js` | Tile types, star systems and the infinite chunked star map (see below) |
-| `src/sprites.js` | Builds every 8x8 sprite in code at startup: procedural space tiles with variants, and the ship in 8 facings (2 drawn, 6 rotated) |
-| `src/main.js` | Game state, input, camera, rendering, minimap, message log |
+| `src/tiles.js` | Every tile type, with flags for walkable, drawn-over-background and what Enter does |
+| `src/galaxy.js` | The infinite chunked star map: star placement, names and nebulas |
+| `src/system.js` | One solar system, generated from its star's seed |
+| `src/sprites.js` | Builds every 8x8 sprite in code at startup (big stars are painted at 16x16 or 32x32 and cut into tiles), and the ship in 8 facings |
+| `src/main.js` | Screens, Enter/Leave, input, camera, rendering, minimap, message log |
 | `src/build.js` | Build number shown in the HUD |
 
-## The star map is infinite
+### The star map is infinite
 
-Every tile is a pure function of `(seed, x, y)`, in layers:
-
-1. **Star systems.** Space is cut into 96x96-tile cells. About 60% of cells hold a system,
-   seeded from the cell's coordinates: a star (yellow, red, blue or white) that is a dwarf
-   (1 tile, 8x8 px), normal (2x2 tiles, 16x16 px) or giant (4x4 tiles, 32x32 px), planets
-   (rocky, ice, volcanic, gas giant) on orbits around it, sometimes a station, and a name.
-   Bigger stars get more planets on wider orbits, so their border is bigger: roughly 10, 15
-   and 22 tiles in radius on average. Each system is drawn with a faint glow and a dashed
-   border ring in its star's colour, and the ring brightens while you're inside.
-2. **Asteroid belts.** About a third of systems (more of the big ones) have a ring of rock
-   in a wide gap between planet orbits; giants can have two. Rocks block the ship, and the
-   debris between them can be flown through. There are no asteroids in interstellar space.
-3. **Nebulas.** Crimson and azure clouds whose density fades in at the edges.
-4. **Empty space**, mostly black with a sparse scatter of dim stars (about one per four
-   tiles) and the odd bright one that twinkles.
+Every star-map tile is a pure function of `(seed, x, y)`. The map is cut into 12x12-tile cells
+and about 40% of cells hold one star, with a seeded position, colour (yellow, red, blue or white),
+size (dwarf, normal or giant), name, and a seed for its solar system. Crimson and azure nebulas
+drift across it, and empty space has a sparse scatter of dim background stars.
 
 The map is split into 32x32-tile chunks that are generated when they come into view and
 dropped when they're more than one chunk past the edge of the screen. Coming back rebuilds a
-chunk identically from the seed. Only tiles the player changes (`world.setTerrain`) are stored
-permanently, in `world.changes`, so memory stays flat however far you fly. The HUD shows how
-many chunks are loaded.
+chunk identically from the seed. Only tiles the player changes (`galaxy.setTerrain`) are stored
+permanently, so memory stays flat however far you fly. The HUD shows how many chunks are loaded.
 
-Planets and stations can be flown onto, which shows a message; landing and docking come later.
+### Solar systems
 
-To add a tile type: add it to `TERRAIN` in `world.js`, decide where it appears in
-`generateTile` / `generateBackground` or `systemInCell`, and add a painter for it in
-`terrainPainters` in `sprites.js`.
+A system is built from its star's seed when you enter it, so the same star always holds the
+same planets. Bigger stars get more planets on wider orbits, so their border is bigger
+(roughly 10, 15 and 22 tiles in radius). About a third of systems have an asteroid belt in a
+wide gap between orbits; giants can have two. Rocks block the ship, and the debris between
+them can be flown through.
+
+To add a tile type: add it to `TERRAIN` in `tiles.js`, decide where it appears in `galaxy.js`
+or `system.js`, and add a painter for it in `terrainPainters` in `sprites.js`.
 
 ## Hosting on GitHub Pages
 

@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./world.js?v=7";
-import { makeRng } from "./rng.js?v=7";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=8";
+import { makeRng } from "./rng.js?v=8";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;
@@ -102,6 +102,23 @@ function disc(p, r, light, mid, dark, rng, detail) {
 // One painter per terrain type: (rng, variant) -> Pixels.
 const terrainPainters = {
   [TERRAIN.SPACE.id]: (rng, v) => starfield(rng, "#05060c", spaceStar(v))[0],
+  // Outside a solar system's border: darker and almost starless.
+  [TERRAIN.SYSTEM_EDGE.id]: (rng, v) => starfield(rng, "#020205", v === 15 ? "dim" : null)[0],
+  // A star on the star map, sized by its class: dwarf, normal or giant.
+  [TERRAIN.STAR_ICON.id](rng, v) {
+    const [core, mid, edge] = STAR_PALETTES[v & 3];
+    const R = [2.0, 2.8, 3.7][v >> 2];
+    const p = new Pixels();
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const d = Math.hypot(x - 3.5, y - 3.5) / R;
+      if (d < 0.5) p.set(x, y, core);
+      else if (d < 0.8) p.set(x, y, mid);
+      else if (d < 1.05) p.set(x, y, edge);
+    }
+    // A little four-point glint so even dwarfs stand out.
+    if (R < 3.5) for (const [x, y] of [[3, 0], [4, 0], [3, 7], [4, 7], [0, 3], [0, 4], [7, 3], [7, 4]]) p.set(x, y, edge);
+    return p;
+  },
   [TERRAIN.NEBULA_RED.id]: (rng, v) =>
     nebula(rng, v, [["#10060e", "#160810"], ["#1c0818", "#240b1e"], ["#2a0d24", "#33102b"], ["#3a1230", "#441638"]]),
   [TERRAIN.NEBULA_BLUE.id]: (rng, v) =>

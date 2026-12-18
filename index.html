@@ -4,17 +4,21 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Space Roguelike</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <canvas id="view"></canvas>
   <div id="hud"></div>
   <canvas id="minimap" title="Minimap (press M to toggle)"></canvas>
   <div id="log"></div>
+  <div id="actions">
+    <button id="enter" hidden></button>
+    <button id="leave" hidden></button>
+  </div>
   <div id="help">
-    Move: arrows / WASD / numpad / hjklyubn &nbsp;·&nbsp; Zoom: + / - &nbsp;·&nbsp; Minimap: M &nbsp;·&nbsp; New galaxy: Shift+R
+    Move: arrows / WASD / numpad / hjklyubn &nbsp;·&nbsp; Zoom: + / - &nbsp;·&nbsp; Enter: Enter / E &nbsp;·&nbsp; Leave: Esc &nbsp;·&nbsp; Minimap: M &nbsp;·&nbsp; New galaxy: Shift+R
     <button id="new-world">New galaxy</button>
   </div>
-  <script type="module" src="src/main.js?v=7"></script>
+  <script type="module" src="src/main.js?v=8"></script>
 </body>
 </html>
