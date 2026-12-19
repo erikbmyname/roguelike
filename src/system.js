@@ -11,10 +11,10 @@
 //   bodies.js and main.js).
 // - Tiles: empty space, asteroid belts and the edge of the system, streamed in chunks
 //   exactly like the star map (chunks.js), so only the area around the ship is in memory.
-import { fractalNoise } from "./noise.js?v=12";
-import { makeRng, hash2 } from "./rng.js?v=12";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=12";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=12";
+import { fractalNoise } from "./noise.js?v=13";
+import { makeRng, hash2 } from "./rng.js?v=13";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=13";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=13";
 
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
@@ -155,7 +155,19 @@ export class StarSystem extends ChunkedMap {
 
   spaceTile(x, y) {
     const v = Math.floor(hash2(x, y, this.seed + 11) * 16);
-    return [Math.hypot(x + 0.5, y + 0.5) > this.radius ? TERRAIN.SYSTEM_EDGE.id : TERRAIN.SPACE.id, v];
+    if (Math.hypot(x + 0.5, y + 0.5) > this.radius) return [TERRAIN.SYSTEM_EDGE.id, v];
+    // A system sitting in a nebula on the star map is filled with that nebula's gas: drifting
+    // clouds that cover more of the system, and thicker, the deeper in the nebula it is.
+    const neb = this.star.nebula;
+    if (neb) {
+      const gas = fractalNoise(x, y, this.seed ^ 0x6a5, { scale: 60, octaves: 5 });
+      const threshold = 0.62 - neb.coverage * 0.34;
+      if (gas > threshold) {
+        const level = Math.min(3, Math.floor((gas - threshold) / 0.05 + neb.level * 0.6));
+        return [neb.id, level * 2 + (v & 1)];
+      }
+    }
+    return [TERRAIN.SPACE.id, v];
   }
 
   generateTile(x, y) {

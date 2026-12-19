@@ -92,6 +92,10 @@ star and 320 around a giant. Hold Shift to cruise 4 tiles per step.
 - Faint lines show every orbit, a dashed ring marks the system's edge, and the minimap shows
   the whole system as a diagram.
 
+- If the star sits in a nebula on the star map, its system is filled with that nebula's
+  gas: drifting clouds of the same colour that cover more of the system, and thicker, the
+  deeper in the nebula the star is (measured from the 7x7 star-map tiles around it).
+
 Flying over a planet, moon or station shows the Enter button (landing and docking come later).
 
 **Memory.** A system is split in two. The few dozen *bodies* (star, planets, moons, stations)

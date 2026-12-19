@@ -1,11 +1,11 @@
-import { Galaxy, generateTile, starInCell, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=12";
-import { StarSystem } from "./system.js?v=12";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=12";
-import { paintBody } from "./bodies.js?v=12";
-import { TERRAIN, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=12";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=12";
-import { hashString } from "./rng.js?v=12";
-import { BUILD } from "./build.js?v=12";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=13";
+import { StarSystem } from "./system.js?v=13";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=13";
+import { paintBody } from "./bodies.js?v=13";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=13";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=13";
+import { hashString } from "./rng.js?v=13";
+import { BUILD } from "./build.js?v=13";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -113,6 +113,7 @@ function currentAction() {
 function enterSystem(star) {
   stopMoving();
   state.galaxyPos = { ...state.player };
+  star.nebula = nebulaAround(state.galaxy.seed, star.x, star.y);
   state.system = new StarSystem(star);
   state.layer = "system";
   state.map = state.system;
@@ -126,7 +127,7 @@ function enterSystem(star) {
   const moons = bodies.filter((b) => b.kind === TERRAIN.MOON).length;
   const stations = bodies.filter((b) => b.kind === TERRAIN.STATION).length;
   const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"}`].filter(Boolean);
-  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. Hold Shift to cruise.`);
+  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}Hold Shift to cruise.`);
   render();
 }
 
@@ -525,7 +526,13 @@ function drawMinimap() {
     const span = s.radius * 2 + 8;
     const step = span / size;
     minimapView = { x0: -span / 2, y0: -span / 2, step, ring: { x: 0, y: 0, r: s.radius } };
-    for (let i = 0; i < size * size; i++) img.data.set([4, 5, 10, 255], i * 4);
+    for (let py = 0; py < size; py++) {
+      for (let px = 0; px < size; px++) {
+        // Show the system's nebula gas, if it has any.
+        const [id] = s.star.nebula ? s.spaceTile(Math.floor(-span / 2 + px * step), Math.floor(-span / 2 + py * step)) : [0];
+        put(px, py, id === TERRAIN.NEBULA_RED.id ? [40, 12, 30] : id === TERRAIN.NEBULA_BLUE.id ? [12, 30, 56] : [4, 5, 10]);
+      }
+    }
     minimapBase = img;
     return;
   } else if (state.layer === "region") {

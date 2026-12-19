@@ -3,11 +3,11 @@
 //
 // Each star here is one tile. Flying onto it and pressing Enter opens its solar system
 // (see system.js), which is generated from the star's own seed.
-import { fractalNoise } from "./noise.js?v=12";
-import { hash2 } from "./rng.js?v=12";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=12";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=12";
-import { densityAt, SECTOR, RegionMap } from "./region.js?v=12";
+import { fractalNoise } from "./noise.js?v=13";
+import { hash2 } from "./rng.js?v=13";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=13";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=13";
+import { densityAt, SECTOR, RegionMap } from "./region.js?v=13";
 
 export { CHUNK_SIZE };
 
@@ -72,6 +72,26 @@ export function generateBackground(seed, x, y) {
   let v = Math.floor(hash2(x, y, seed + 11) * 16);
   if (v < 12 && hash2(x, y, seed + 13) < densityAt(seed, x / SECTOR, y / SECTOR) * 0.3) v = 12 + (v % 3);
   return [TERRAIN.SPACE.id, v];
+}
+
+// How much nebula surrounds a star-map tile: looks at the 7x7 tiles around it and returns
+// null if there's none, otherwise { id, coverage (0-1), level (0-3 average density) } for
+// the dominant nebula colour. Solar systems use this to fill their own background.
+export function nebulaAround(seed, x, y) {
+  const counts = new Map();
+  let total = 0, levels = 0;
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const [id, v] = generateBackground(seed, x + dx, y + dy);
+      if (id !== TERRAIN.NEBULA_RED.id && id !== TERRAIN.NEBULA_BLUE.id) continue;
+      counts.set(id, (counts.get(id) || 0) + 1);
+      total++;
+      levels += v >> 1;
+    }
+  }
+  if (!total) return null;
+  const id = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+  return { id, coverage: total / 49, level: levels / total };
 }
 
 // Returns [terrain id, sprite variant] for one star-map tile, straight from the seed.
