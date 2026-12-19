@@ -5,7 +5,7 @@
 // `changes`, which is never dropped.
 //
 // Used by both the star map and solar systems.
-import { TERRAIN_BY_ID } from "./tiles.js?v=13";
+import { TERRAIN_BY_ID } from "./tiles.js?v=15";
 
 export const CHUNK_SIZE = 32;
 

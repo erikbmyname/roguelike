@@ -5,10 +5,10 @@
 // a bright core, spiral arms, dusty gaps between them, and empty void outside. The same
 // field decides how many stars the star map places in each area (see galaxy.js), so a bright
 // region tile really is a crowded patch of the star map.
-import { fractalNoise } from "./noise.js?v=13";
-import { hash2, makeRng } from "./rng.js?v=13";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=13";
-import { ChunkedMap } from "./chunks.js?v=13";
+import { fractalNoise } from "./noise.js?v=15";
+import { hash2, makeRng } from "./rng.js?v=15";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=15";
+import { ChunkedMap } from "./chunks.js?v=15";
 
 export const SECTOR = 64; // star-map tiles per region tile, each way
 export const GALAXY_RADIUS = 110; // in region tiles

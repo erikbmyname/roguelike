@@ -1,11 +1,13 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=13";
-import { StarSystem } from "./system.js?v=13";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=13";
-import { paintBody } from "./bodies.js?v=13";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=13";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=13";
-import { hashString } from "./rng.js?v=13";
-import { BUILD } from "./build.js?v=13";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=15";
+import { StarSystem } from "./system.js?v=15";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=15";
+import { paintBody } from "./bodies.js?v=15";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=15";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=15";
+import { hashString } from "./rng.js?v=15";
+import { BUILD } from "./build.js?v=15";
+import { composeShip, shipStats, HULLS } from "./ships.js?v=15";
+import { createShipyard, loadLoadout } from "./shipyard.js?v=15";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -25,7 +27,12 @@ const log = document.getElementById("log");
 const enterButton = document.getElementById("enter");
 const leaveButton = document.getElementById("leave");
 
+const shipyard = createShipyard(document.getElementById("shipyard"));
+
 const state = {
+  loadout: loadLoadout(), // hull + modules, see ships.js
+  ship: null, // composed sprites for the loadout
+  stats: null,
   seedText: "",
   galaxy: null, // the star map
   region: null, // the galactic regional map
@@ -223,11 +230,12 @@ function announce(before, t) {
   } else if (t !== TERRAIN.SPACE && !t.enter && t.name !== before.name) message(`You fly into ${t.name.toLowerCase()}.`);
 }
 
-// One step in a direction (or CRUISE_STEPS with Shift held). Diagonal steps slide along a
-// wall when the diagonal itself is blocked.
-const CRUISE_STEPS = 4;
+// One step in a direction, or several with Shift held (how many depends on the ship's
+// thrust per tonne, see ships.js). Diagonal steps slide along a wall when the diagonal
+// itself is blocked.
 function step(dx, dy) {
-  const n = state.cruise ? CRUISE_STEPS : 1;
+  if (shipyard.isOpen) return;
+  const n = state.cruise ? state.stats.cruise : 1;
   for (let i = 0; i < n; i++) {
     const quiet = i > 0;
     let moved;
@@ -376,7 +384,9 @@ function draw() {
 
   const px = offX + (state.player.x - camX) * tile;
   const py = offY + (state.player.y - camY) * tile;
-  ctx.drawImage(sprites.ship[state.facing], px, py, tile, tile);
+  // The ship's sprite is bigger than a tile for larger hulls; it's centred on the ship's tile.
+  const shipPx = state.ship.size * state.zoom;
+  ctx.drawImage(state.ship.facings[state.facing], px + tile / 2 - shipPx / 2, py + tile / 2 - shipPx / 2, shipPx, shipPx);
 
   // Keep the chunks on screen plus a one-chunk margin; forget everything else. Only worth
   // checking when the ship enters a new chunk or the zoom changes.
@@ -409,7 +419,7 @@ function draw() {
   for (const sp of bodySprites.values()) imagePx += sp.canvas.width * sp.canvas.height;
   memory += `   Painted chunks: ${painted}   Images ≈ ${((imagePx * 4) / 1048576).toFixed(1)} MB`;
   hud.textContent =
-    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}${state.cruise ? "   CRUISE" : ""}\n` +
+    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}   ${state.loadout.name} (${HULLS[state.loadout.hull].name})${state.cruise ? `   CRUISE x${state.stats.cruise}` : ""}\n` +
     `${memory}   Build ${BUILD}`;
   updateButtons();
   drawMinimapMarker();
@@ -668,6 +678,7 @@ function keyId(e) {
 }
 
 window.addEventListener("keydown", (e) => {
+  if (shipyard.isOpen) return;
   state.cruise = e.shiftKey;
   const id = keyId(e);
   const dir = KEYS[id];
@@ -687,6 +698,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "-") { state.zoom = Math.max(1, state.zoom - 1); render(); }
   else if (e.key === "m") { state.showMinimap = !state.showMinimap; render(); }
   else if (e.key === "R") newWorld(Math.random().toString(36).slice(2, 8));
+  else if (e.key === "f") openShipyard();
   else if (e.key === "Enter" || e.key === "e") { e.preventDefault(); currentAction()?.run(); }
   else if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); leave(); }
 });
@@ -709,6 +721,24 @@ canvas.addEventListener("pointerdown", (e) => {
 
 document.getElementById("new-world").addEventListener("click", () => newWorld(Math.random().toString(36).slice(2, 8)));
 
+function applyLoadout(loadout) {
+  state.loadout = loadout;
+  state.ship = composeShip(loadout);
+  state.stats = shipStats(loadout);
+  render();
+}
+
+function openShipyard() {
+  stopMoving();
+  held.clear();
+  shipyard.open(state.loadout, (l) => {
+    applyLoadout(l);
+    message(`${l.name} rolls out of the shipyard: a ${HULLS[l.hull].name.toLowerCase()} with ${state.stats.damage} firepower and cruise speed ${state.stats.cruise}.`);
+  });
+}
+document.getElementById("open-shipyard").addEventListener("click", openShipyard);
+applyLoadout(state.loadout);
+
 window.addEventListener("resize", resize);
 // Background stars twinkle: flip the animation frame a couple of times a second.
 // Skipped while the tab is hidden, so a background tab costs nothing.
@@ -722,4 +752,4 @@ resize();
 
 // Exposed for debugging in the browser console.
 window.__flush = flushRender; // lets tests draw synchronously
-window.game = { state, newWorld, tryMove, enterSystem, enterSector, leave, currentAction };
+window.game = { state, openShipyard, applyLoadout, newWorld, tryMove, enterSystem, enterSector, leave, currentAction };

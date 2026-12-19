@@ -120,3 +120,16 @@ The HUD shows `Build N`. Before committing a change, run `sh tools/bump-build.sh
 number and adds `?v=N` to every script and stylesheet URL, so browsers load the new files
 instead of cached ones. GitHub Pages caches `index.html` for up to 10 minutes, so after a
 deploy a hard refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) may still be needed.
+
+## Starships
+
+Press **F** (or the purple **Shipyard** button) to open the shipyard.
+
+- **Hulls** come in four sizes: Scout (8x8, one tile), Corvette (16x16), Frigate (24x24) and Cruiser (32x32). Bigger hulls carry more mass and armour and have more hardpoints.
+- **Hardpoints** are fixed mount points on each hull, typed as weapon, engine or utility, with a maximum module size (S, M or L). Paired hardpoints mount one module on each side.
+- **Modules** are drawn onto the hull where they are mounted: engines (ion, fusion, plasma, each with its own exhaust colour), weapons (lasers, railguns, missile pods, turrets) and utility (shields, sensors, cargo).
+- The ship is drawn north-facing and rotated to all 8 facings. Movement and collision still use only the ship's centre tile.
+- **Cruise speed** (tiles per Shift-step) comes from total engine thrust divided by mass.
+- The loadout is saved in the browser (localStorage) and comes back on reload.
+
+Code: `src/ships.js` (hulls, modules, sprite composition, stats) and `src/shipyard.js` (the shipyard panel).
