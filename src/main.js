@@ -1,13 +1,13 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=15";
-import { StarSystem } from "./system.js?v=15";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=15";
-import { paintBody } from "./bodies.js?v=15";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=15";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=15";
-import { hashString } from "./rng.js?v=15";
-import { BUILD } from "./build.js?v=15";
-import { composeShip, shipStats, HULLS } from "./ships.js?v=15";
-import { createShipyard, loadLoadout } from "./shipyard.js?v=15";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=16";
+import { StarSystem } from "./system.js?v=16";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=16";
+import { paintBody } from "./bodies.js?v=16";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=16";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=16";
+import { hashString } from "./rng.js?v=16";
+import { BUILD } from "./build.js?v=16";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=16";
+import { createShipyard, loadLoadout } from "./shipyard.js?v=16";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -384,9 +384,12 @@ function draw() {
 
   const px = offX + (state.player.x - camX) * tile;
   const py = offY + (state.player.y - camY) * tile;
-  // The ship's sprite is bigger than a tile for larger hulls; it's centred on the ship's tile.
-  const shipPx = state.ship.size * state.zoom;
+  // Ships are drawn at SHIP_DETAIL times the world's pixel density (the largest hull is one
+  // tile long), centred on the ship's tile. Below zoom 4 the sprite is shrunk, so smooth it.
+  const shipPx = (state.ship.size * state.zoom) / SHIP_DETAIL;
+  ctx.imageSmoothingEnabled = state.zoom < SHIP_DETAIL;
   ctx.drawImage(state.ship.facings[state.facing], px + tile / 2 - shipPx / 2, py + tile / 2 - shipPx / 2, shipPx, shipPx);
+  ctx.imageSmoothingEnabled = false;
 
   // Keep the chunks on screen plus a one-chunk margin; forget everything else. Only worth
   // checking when the ship enters a new chunk or the zoom changes.

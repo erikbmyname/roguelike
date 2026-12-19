@@ -1,7 +1,7 @@
 // Starship customization: hulls, the modules that attach to them, and the code that turns a
 // loadout (hull + one module per hardpoint) into the ship's sprites in 8 facings.
 //
-// - A hull has a size (8, 16, 24 or 32 px, i.e. 1 to 4 tiles), a shape, base stats, and a
+// - A hull has a size (12, 16, 24 or 32 px), a shape, base stats, and a
 //   list of hardpoints. Each hardpoint has a kind (engine, weapon or utility), a maximum
 //   module size (1 small, 2 medium, 3 large) and a pixel position on the hull, drawn
 //   pointing north.
@@ -10,7 +10,7 @@
 //
 // Everything is drawn north-facing first, then rotated: exact 90° turns for E, S and W, and
 // a nearest-neighbour 45° turn for the diagonals.
-import { SPRITE_SIZE } from "./sprites.js?v=15";
+import { SPRITE_SIZE } from "./sprites.js?v=16";
 
 // ---------------------------------------------------------------------------------------
 // Hulls. Shapes are a half-width per row from nose to tail (the hull is mirrored around its
@@ -20,13 +20,13 @@ import { SPRITE_SIZE } from "./sprites.js?v=15";
 export const HULLS = {
   scout: {
     name: "Scout",
-    size: 8,
-    rows: [1, 1, 2, 2, 3, 4, 4, 2],
-    cockpit: [1, 2],
+    size: 12,
+    rows: [1, 1, 1, 2, 2, 2, 3, 4, 5, 5, 3, 2],
+    cockpit: [2, 3],
     stats: { mass: 10, armor: 10 },
     hardpoints: [
-      { id: "engine", kind: "engine", size: 1, x: 1, y: 7, pair: true, label: "Engines" },
-      { id: "weapon", kind: "weapon", size: 1, x: 3, y: 3, pair: true, label: "Wing guns" },
+      { id: "engine", kind: "engine", size: 1, x: 1, y: 11, pair: true, label: "Engines" },
+      { id: "weapon", kind: "weapon", size: 1, x: 4, y: 7, pair: true, label: "Wing guns" },
     ],
   },
   corvette: {
@@ -299,6 +299,11 @@ function toCanvas(g) {
   return canvas;
 }
 
+// Ships are drawn finer than the world: SHIP_DETAIL ship pixels per world sprite pixel, so
+// one ship pixel is one screen pixel at the default zoom (4). A 32 px cruiser hull is then
+// exactly one 8 px tile long, never bigger than the smallest moon or star icon.
+export const SHIP_DETAIL = 4;
+
 // Builds the ship's 8 facing sprites (0 = north, clockwise). All are the same square size,
 // centred on the ship's tile; `half` is half that size in tiles, for drawing.
 export function composeShip(loadout) {
@@ -306,5 +311,5 @@ export function composeShip(loadout) {
   const size = Math.ceil(north.w * 1.42) + ((Math.ceil(north.w * 1.42) - north.w) % 2);
   const facings = [];
   for (let f = 0; f < 8; f++) facings.push(toCanvas(rotateGrid(north, (f * Math.PI) / 4, size)));
-  return { facings, size, half: size / 2 / SPRITE_SIZE, tiles: HULLS[loadout.hull].size / SPRITE_SIZE };
+  return { facings, size, half: size / 2 / SPRITE_SIZE / SHIP_DETAIL, tiles: HULLS[loadout.hull].size / SPRITE_SIZE / SHIP_DETAIL };
 }

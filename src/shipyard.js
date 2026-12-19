@@ -1,7 +1,7 @@
 // The shipyard: a panel over the game where you pick a hull and a module for every hardpoint,
 // with a live preview in all 8 facings and the ship's stats. The loadout is saved in the
 // browser (localStorage), so your ship is still there next visit.
-import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=15";
+import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=16";
 
 const STORAGE_KEY = "space-roguelike:ship";
 
@@ -62,7 +62,7 @@ export function createShipyard(root) {
   for (const [id, h] of Object.entries(HULLS)) {
     const o = document.createElement("option");
     o.value = id;
-    o.textContent = `${h.name} (${h.size / 8}x${h.size / 8} tiles, ${h.hardpoints.length} hardpoints)`;
+    o.textContent = `${h.name} (${h.hardpoints.length} hardpoints)`;
     hullSelect.append(o);
   }
 

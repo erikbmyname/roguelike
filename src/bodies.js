@@ -5,9 +5,9 @@
 //
 // These canvases can be large (a giant star is 144x144), so main.js only asks for the
 // ones near the screen and forgets them again when the ship flies away.
-import { fractalNoise } from "./noise.js?v=15";
-import { makeRng } from "./rng.js?v=15";
-import { TERRAIN } from "./tiles.js?v=15";
+import { fractalNoise } from "./noise.js?v=16";
+import { makeRng } from "./rng.js?v=16";
+import { TERRAIN } from "./tiles.js?v=16";
 
 const PX = 8; // pixels per tile
 

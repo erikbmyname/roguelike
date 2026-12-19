@@ -125,7 +125,8 @@ deploy a hard refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) may still be neede
 
 Press **F** (or the purple **Shipyard** button) to open the shipyard.
 
-- **Hulls** come in four sizes: Scout (8x8, one tile), Corvette (16x16), Frigate (24x24) and Cruiser (32x32). Bigger hulls carry more mass and armour and have more hardpoints.
+- **Hulls** come in four sizes: Scout (12 px), Corvette (16 px), Frigate (24 px) and Cruiser (32 px). Bigger hulls carry more mass and armour and have more hardpoints.
+- Ships are drawn at 4x the world's pixel density (one ship pixel is one screen pixel at the default zoom), so even the cruiser is only one tile long. That keeps every ship smaller than the smallest moon or star.
 - **Hardpoints** are fixed mount points on each hull, typed as weapon, engine or utility, with a maximum module size (S, M or L). Paired hardpoints mount one module on each side.
 - **Modules** are drawn onto the hull where they are mounted: engines (ion, fusion, plasma, each with its own exhaust colour), weapons (lasers, railguns, missile pods, turrets) and utility (shields, sensors, cargo).
 - The ship is drawn north-facing and rotated to all 8 facings. Movement and collision still use only the ship's centre tile.
