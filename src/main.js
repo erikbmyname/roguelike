@@ -1,13 +1,13 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=16";
-import { StarSystem } from "./system.js?v=16";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=16";
-import { paintBody } from "./bodies.js?v=16";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=16";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=16";
-import { hashString } from "./rng.js?v=16";
-import { BUILD } from "./build.js?v=16";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=16";
-import { createShipyard, loadLoadout } from "./shipyard.js?v=16";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=17";
+import { StarSystem } from "./system.js?v=17";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=17";
+import { paintBody } from "./bodies.js?v=17";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=17";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=17";
+import { hashString } from "./rng.js?v=17";
+import { BUILD } from "./build.js?v=17";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=17";
+import { createShipyard, loadLoadout } from "./shipyard.js?v=17";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -714,12 +714,19 @@ window.addEventListener("keyup", (e) => {
 
 window.addEventListener("blur", () => { held.clear(); stopMoving(); state.cruise = false; });
 
-// Touch / click: step toward where you tapped.
+// Touch / click: step toward where you tapped. The direction is picked by angle in eight
+// equal 45° slices, so a click goes diagonal only when it's within 22.5° of a diagonal;
+// anything closer to straight across or up/down moves straight. Clicks on the ship itself
+// do nothing.
 canvas.addEventListener("pointerdown", (e) => {
-  const dx = e.clientX - canvas.width / 2;
-  const dy = e.clientY - canvas.height / 2;
-  const t = SPRITE_SIZE * state.zoom * 0.5;
-  step(Math.abs(dx) > t ? Math.sign(dx) : 0, Math.abs(dy) > t ? Math.sign(dy) : 0);
+  const r = canvas.getBoundingClientRect();
+  const dx = e.clientX - (r.left + r.width / 2);
+  const dy = e.clientY - (r.top + r.height / 2);
+  const t = ((SPRITE_SIZE * state.zoom) / 2) * (r.width / canvas.width);
+  if (Math.hypot(dx, dy) < t) return;
+  const slice = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)); // -4..4, 0 = east
+  const a = (slice * Math.PI) / 4;
+  step(Math.round(Math.cos(a)), Math.round(Math.sin(a)));
 });
 
 document.getElementById("new-world").addEventListener("click", () => newWorld(Math.random().toString(36).slice(2, 8)));
