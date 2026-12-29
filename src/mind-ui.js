@@ -1,0 +1,249 @@
+// The screens for ship minds and combat: the rule editor, the panel shown during a fight,
+// and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=18";
+import { distance, explainLoss } from "./combat.js?v=18";
+
+const STORAGE_KEY = "space-roguelike:mind";
+
+// What's kept in the browser: { mind, kills, seed, cleared }. `cleared` belongs to one galaxy
+// (`seed`): { star seed: { husk id: null once salvaged, or its wreck [x, y, shard] } }.
+export function loadProgress() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    // Unreadable or blocked storage: start fresh.
+  }
+  const cleared = saved?.cleared && typeof saved.cleared === "object" ? saved.cleared : {};
+  return { mind: validMind(saved?.mind), kills: Math.max(0, Math.floor(Number(saved?.kills)) || 0), seed: saved?.seed ?? null, cleared };
+}
+
+export function saveProgress(p) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
+  } catch {
+    // Private browsing or storage full: it still works, it just won't be remembered.
+  }
+}
+
+// el("div.cls", { onclick }, ...children). Text goes in as text, never as HTML.
+function el(spec, props = {}, ...children) {
+  const [tag, ...classes] = spec.split(".");
+  const node = document.createElement(tag);
+  if (classes.length) node.className = classes.join(" ");
+  const { data, ...rest } = props;
+  Object.assign(node, rest);
+  Object.assign(node.dataset, data);
+  node.append(...children.filter((c) => c !== null && c !== false));
+  return node;
+}
+
+function select(options, value, onchange, label) {
+  const s = el("select", { ariaLabel: label }, ...options.map(([v, text]) => el("option", { value: v }, text)));
+  s.value = value;
+  s.addEventListener("change", () => onchange(s.value));
+  return s;
+}
+
+// --- The rule editor ------------------------------------------------------------------
+
+export function createMindEditor(root) {
+  let mind = null, onChange = null, onClose = null, note = null, confirming = false;
+
+  const changed = () => {
+    onChange(mind);
+    render();
+  };
+
+  function loopControl(line) {
+    const spare = spareShards(mind).loop;
+    if (!mind.shards.loop) return null;
+    const s = select([["0", "once"], ...LOOP_COUNTS.map((n) => [String(n), `LOOP x${n}`])], String(line.loop), (v) => {
+      line.loop = Number(v);
+      changed();
+    }, "Repeat");
+    s.disabled = !line.loop && spare < 1;
+    s.title = s.disabled ? "All your LOOP shards are in use" : "Repeats the action in one turn. Every repeat runs hotter.";
+    return s;
+  }
+
+  const actionSelect = (line) => select(Object.entries(ACTIONS).map(([id, a]) => [id, `${a.label} (${a.hint})`]), line.act, (v) => {
+    line.act = v;
+    changed();
+  }, "Action");
+
+  function render() {
+    const spare = spareShards(mind), used = usedShards(mind);
+    const rows = mind.rules.map((r, i) => {
+      const swap = (j) => () => {
+        [mind.rules[i], mind.rules[j]] = [mind.rules[j], mind.rules[i]];
+        changed();
+      };
+      return el("div.mind-row", {},
+        el("span.mind-num", {}, String(i + 1)),
+        el("b.shard-if", {}, "IF"),
+        select(Object.entries(CONDITIONS).map(([id, c]) => [id, c.label]), r.when, (v) => { r.when = v; changed(); }, "Condition"),
+        el("b", {}, "THEN"), loopControl(r), actionSelect(r),
+        el("span.mind-tools", {},
+          el("button", { title: "Move up", disabled: i === 0, onclick: swap(i - 1) }, "▲"),
+          el("button", { title: "Move down", disabled: i === mind.rules.length - 1, onclick: swap(i + 1) }, "▼"),
+          el("button", { title: "Remove, and get the shard back", onclick: () => {
+            mind.rules.splice(i, 1);
+            if (!mind.rules.length) mind.otherwise = null;
+            changed();
+          } }, "✕")));
+    });
+    if (mind.otherwise) rows.push(el("div.mind-row", {},
+      el("span.mind-num", {}, ""), el("b.shard-else", {}, "ELSE"), loopControl(mind.otherwise), actionSelect(mind.otherwise),
+      el("span.mind-tools", {}, el("button", { title: "Remove, and get the shard back", onclick: () => { mind.otherwise = null; changed(); } }, "✕"))));
+
+    const shards = Object.entries(SHARDS).map(([k, s]) => {
+      const have = mind.shards[k];
+      return el(`div.shard${have ? "" : ".missing"}`, {},
+        el(`b.shard-${k}`, {}, s.word), ` ${s.name}`,
+        el("div", {}, have ? s.gives : "Not found yet. Salvage husk wrecks."),
+        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use` : ""));
+    });
+
+    root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Ship's mind" },
+      el("h2", {}, "Ship's mind"),
+      note ? el("div.mind-note", {}, note) : null,
+      el("p.mind-lore", {}, "Thinking machines are outlawed, and every working one was destroyed. These shards are what's left. Each still knows how to do one kind of thinking."),
+      el("div.shards", {}, ...shards),
+      el("p", {}, "Checked from the top each turn. The first line that applies is what your ship does."),
+      el("div.mind-rows", {}, ...(rows.length ? rows : [el("div.mind-empty", {}, "No rules. You fly every turn by hand.")])),
+      el("div.mind-add", {},
+        el("button", { disabled: spare.if < 1, onclick: () => { mind.rules.push({ when: "in_range", act: "fire", loop: 0 }); changed(); } }, `+ IF (${spare.if} spare)`),
+        mind.shards.else ? el("button", { disabled: !!mind.otherwise || !mind.rules.length, onclick: () => { mind.otherwise = { act: "approach", loop: 0 }; changed(); } }, `+ ELSE (${spare.else} spare)`) : null),
+      el("div.yard-buttons", {},
+        el("button", { onclick: () => {
+          if (!confirming) { confirming = true; return render(); }
+          confirming = false;
+          mind = startingMind();
+          changed();
+        } }, confirming ? "Lose every shard? Click to confirm" : "Start over with one IF"),
+        el("button.yard-apply", { onclick: close }, "Done (Esc)"))));
+  }
+
+  function close() {
+    root.hidden = true;
+    onClose?.();
+  }
+
+  return {
+    // change(mind) runs after every edit; closed() when the panel shuts.
+    open(current, change, { message = null, closed = null } = {}) {
+      mind = structuredClone(current);
+      onChange = change;
+      onClose = closed;
+      note = message;
+      confirming = false;
+      root.hidden = false;
+      render();
+    },
+    close,
+    get isOpen() { return !root.hidden; },
+  };
+}
+
+// --- The fight panel ------------------------------------------------------------------
+
+function bar(label, value, max, cls) {
+  const fill = el(`div.fill.${cls}`);
+  fill.style.width = `${max ? Math.max(0, Math.min(100, (value / max) * 100)) : 0}%`;
+  return el("div.bar", {}, el("span", {}, label), el("div.track", {}, fill), el("span.num", {}, max ? `${Math.round(value)}/${max}` : "none"));
+}
+
+const bars = (u) => [
+  bar("Hull", u.hull, u.maxHull, "hull"),
+  u.maxShield ? bar("Shield", u.shield, u.maxShield, "shield") : null,
+  bar("Heat", u.heat, u.maxHeat, "heat"),
+];
+
+function program(p, { active, known }) {
+  const lines = p.rules.map((_, i) => i).concat(p.otherwise ? ["else"] : []);
+  return el("ol.program", {}, ...lines.map((r) => {
+    const seen = !known || known.has(r);
+    return el(`li${r === active ? ".next" : ""}${seen ? "" : ".unknown"}`, {}, seen ? lineText(p, r) : "???");
+  }));
+}
+
+// on: { think, auto, act(id), edit }
+export function createFightPanel(root, on) {
+  // Buttons drop focus after a click, so Space keeps meaning "let the mind act".
+  const button = (spec, props, text) => el(spec, { ...props, onclick: (e) => { e.currentTarget.blur(); props.onclick(); } }, text);
+  return {
+    update(fight, auto, status) {
+      root.hidden = !fight;
+      if (!fight) return root.replaceChildren();
+      const { hero } = fight, foe = fight.target;
+      const next = fight.next();
+      root.replaceChildren(
+        el("div.fight-side", {},
+          el("h3", {}, hero.name, hero.overheated ? el("em", {}, " shut down") : null),
+          ...bars(hero),
+          program(hero.program, { active: next?.rule })),
+        foe ? el("div.fight-side", {},
+          el("h3", {}, `${foe.name}, ${distance(hero, foe)} tiles away`, foe.overheated ? el("em", {}, " overheated: hits do double") : null),
+          ...bars(foe),
+          program(foe.program, { known: foe.seen }),
+          fight.foes.length > 1 ? el("div", {}, `${fight.foes.length} husks are awake`) : null) : null,
+        el("div.fight-status", {}, status),
+        el("div.fight-buttons", {},
+          button("button.think", { onclick: on.think }, hero.overheated ? "Wait it out (Space)" : next ? "Follow the mind (Space)" : "No rule applies"),
+          button(`button${auto ? ".on" : ""}`, { onclick: on.auto }, auto ? "Stop auto (P)" : "Auto (P)"),
+          button("button", { onclick: on.edit }, "Edit rules (T)")),
+        el("div.fight-buttons", {}, el("span", {}, "By hand:"),
+          ...Object.entries(ACTIONS).map(([id, a], i) => button("button", { title: a.hint, onclick: () => on.act(id) }, `${i + 1} ${a.label}`))));
+      // An idle mind can't act: the button only explains why.
+      if (!next && !hero.overheated) root.querySelector(".think").classList.add("idle");
+    },
+  };
+}
+
+// --- The loss report ------------------------------------------------------------------
+
+export function createLossReport(root) {
+  let actions = null;
+  return {
+    // on: { edit, retry, giveUp }
+    open(history, on) {
+      actions = on;
+      const { findings, byLine } = explainLoss(history);
+      const top = findings[0];
+      const label = (h) => (h.shutdown ? "Shut down" : h.rule === null ? "You" : lineName(h.rule));
+      const what = (h) => h.shutdown ? "overheated, no turn"
+        : `${h.act === "move" ? "moved" : ACTIONS[h.act]?.label ?? "drifted"}${h.times > 1 ? ` x${h.times}` : ""}${h.ok ? "" : ` (${h.why})`}${h.overheated ? ", overheated" : ""}`;
+      root.replaceChildren(el("div.yard-panel.report", { role: "dialog", ariaLabel: "Loss report" },
+        el("h2", {}, `Your ship was destroyed on turn ${history.length}`),
+        el("div.blame", {},
+          el("div", {}, top.rule === null ? "What let you down" : "The rule that let you down"),
+          el("b", {}, top.line ?? "Flying by hand"),
+          el("p", {}, top.text),
+          el("p", {}, `Try this: ${top.fix}`)),
+        ...findings.slice(1, 3).map((f) => el("p", {}, `Also: ${f.text}`)),
+        history[0].hull < history[0].maxHull * 0.7 ? el("p", {}, `You also went in damaged, with ${history[0].hull} of ${history[0].maxHull} hull. Leaving the fight repairs your ship.`) : null,
+        el("table", {}, el("tr", {}, ...["Who decided", "Turns", "Dealt", "Taken"].map((t) => el("th", {}, t))),
+          ...byLine.map((t) => el("tr", {}, el("td", {}, t.shutdown ? "Shut down from overheating" : t.line ?? "You, by hand"),
+            ...[t.turns, t.dealt, t.taken].map((n) => el("td", {}, String(n)))))),
+        el("details", {}, el("summary", {}, "Turn by turn"),
+          el("table", {}, el("tr", {}, ...["Turn", "By", "Action", "Range", "Heat", "Dealt", "Taken", "Hull"].map((t) => el("th", {}, t))),
+            ...history.map((h) => el(`tr${!h.shutdown && h.rule === top.rule && h.line === top.line ? ".blamed" : ""}`, {},
+              ...[h.turn, label(h), what(h), h.distance, h.heat, h.dealt, h.taken, h.hullAfter].map((v) => el("td", {}, String(v))))))),
+        el("div.yard-buttons", {},
+          el("button", { onclick: on.giveUp }, "Leave the fight (Esc)"),
+          el("button", { onclick: on.edit }, "Edit rules (T)"),
+          el("button.yard-apply", { onclick: on.retry }, "Try again (Enter)"))));
+      root.hidden = false;
+    },
+    close() { root.hidden = true; },
+    key(e) {
+      if (e.key === "Escape") actions.giveUp();
+      else if (e.key === "Enter") actions.retry();
+      else if (e.key === "t") actions.edit();
+      else return;
+      e.preventDefault();
+    },
+    get isOpen() { return !root.hidden; },
+  };
+}

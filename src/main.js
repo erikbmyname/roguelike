@@ -1,13 +1,17 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=17";
-import { StarSystem } from "./system.js?v=17";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=17";
-import { paintBody } from "./bodies.js?v=17";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=17";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=17";
-import { hashString } from "./rng.js?v=17";
-import { BUILD } from "./build.js?v=17";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=17";
-import { createShipyard, loadLoadout } from "./shipyard.js?v=17";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=18";
+import { StarSystem } from "./system.js?v=18";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=18";
+import { paintBody } from "./bodies.js?v=18";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=18";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=18";
+import { hashString } from "./rng.js?v=18";
+import { BUILD } from "./build.js?v=18";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=18";
+import { createShipyard, loadLoadout } from "./shipyard.js?v=18";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=18";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=18";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=18";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=18";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -28,6 +32,16 @@ const enterButton = document.getElementById("enter");
 const leaveButton = document.getElementById("leave");
 
 const shipyard = createShipyard(document.getElementById("shipyard"));
+const mindEditor = createMindEditor(document.getElementById("mind"));
+const lossReport = createLossReport(document.getElementById("report"));
+const fightPanel = createFightPanel(document.getElementById("fight"), {
+  think: () => followMind(),
+  auto: () => setAuto(!state.auto),
+  act: (id) => fightTurn({ act: id, loop: 0 }),
+  edit: () => openMind(),
+});
+const huskSprites = buildHuskSprites();
+const panelOpen = () => shipyard.isOpen || mindEditor.isOpen || lossReport.isOpen;
 
 const state = {
   loadout: loadLoadout(), // hull + modules, see ships.js
@@ -45,6 +59,12 @@ const state = {
   player: { x: 0, y: 0 },
   facing: 0, // ship sprite, 0 = north, clockwise in 45° steps
   twinkle: 0, // animation frame for background stars
+  progress: loadProgress(), // shards, rules, husks destroyed; see mind-ui.js
+  hero: null, // the player's ship as a combat unit, see combat.js
+  units: null, // the open system's ships
+  wrecks: [], // the open system's wrecks: { id, x, y, shard }
+  fight: null,
+  auto: false, // the mind keeps flying by itself
   turn: 0,
   zoom: 4, // screen pixels per sprite pixel
   showMinimap: true,
@@ -63,6 +83,10 @@ function newWorld(seedText) {
   state.map = state.galaxy;
   state.layer = "stars";
   state.system = null;
+  closeSystemShips();
+  // Shards carry over between galaxies, like the ship. What's been cleared doesn't.
+  if (state.progress.seed !== seed) Object.assign(state.progress, { seed, cleared: {} });
+  repairHero();
   state.sprites = buildSprites(seed);
   state.player = { ...state.galaxy.spawn };
   state.turn = 0;
@@ -100,6 +124,9 @@ function describeStar(star) {
 
 // What Enter would do right now, or null: { label, run }.
 function currentAction() {
+  if (state.fight) return null;
+  const wreck = wreckHere();
+  if (wreck) return { label: "Salvage the wreck", run: () => salvage(wreck) };
   const t = state.map.terrainAt(state.player.x, state.player.y);
   const body = state.system?.bodyAt(state.player.x, state.player.y);
   if (body?.kind.enter === "land") return { label: `Land on ${body.name}`, run: () => message("Landing on planets comes later.") };
@@ -134,12 +161,14 @@ function enterSystem(star) {
   const moons = bodies.filter((b) => b.kind === TERRAIN.MOON).length;
   const stations = bodies.filter((b) => b.kind === TERRAIN.STATION).length;
   const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"}`].filter(Boolean);
-  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}Hold Shift to cruise.`);
+  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}Hold Shift to cruise. Red dots on the minimap are husks.`);
+  placeShips();
   render();
 }
 
 // Esc: back out one level. System -> star map -> regional map.
 function leave() {
+  if (state.fight) return message("You can't leave with a husk on you. Destroy it, or get more than 13 tiles away.");
   stopMoving();
   if (state.layer === "system") {
     message(`You leave the ${state.system.name} system for the star map.`);
@@ -147,6 +176,7 @@ function leave() {
     state.map = state.galaxy;
     state.system = null;
     state.layer = "stars";
+    closeSystemShips();
     bodySprites.clear();
   } else if (state.layer === "stars") {
     // Go up to the sector containing the ship, and remember where it was on the star map.
@@ -180,7 +210,7 @@ function updateButtons() {
   const action = currentAction();
   enterButton.hidden = !action;
   if (action) enterButton.textContent = `${action.label} (Enter)`;
-  leaveButton.hidden = state.layer === "region";
+  leaveButton.hidden = state.layer === "region" || !!state.fight;
   leaveButton.textContent = state.system ? `Leave ${state.system.name} (Esc)` : "Regional map (Esc)";
 }
 
@@ -196,6 +226,7 @@ function tryMove(dx, dy, quiet = false) {
   const nx = state.player.x + dx;
   const ny = state.player.y + dy;
   const t = state.map.terrainAt(nx, ny);
+  if (state.units?.at(nx, ny)) return false;
   if (!t.walkable) {
     if (!quiet) {
       if (t === TERRAIN.STAR) message("Your hull alarms blare. Flying into a star would be fatal.");
@@ -208,7 +239,9 @@ function tryMove(dx, dy, quiet = false) {
   state.player.x = nx;
   state.player.y = ny;
   state.turn++;
+  mend();
   announce(before, t);
+  lookForHusks();
   return true;
 }
 
@@ -221,6 +254,7 @@ function announce(before, t) {
       if (body?.kind.enter === "land") message(`You're in orbit around ${body.name}, a ${body.kind.name.toLowerCase()}${body.ring ? " with rings" : ""}.`);
       else if (body?.kind.enter === "dock") message(`You're alongside ${body.name}.`);
     }
+    if (wreckHere()) return message("A husk's wreck drifts here. Press Enter to salvage its shard.");
     if (body) return;
   }
   if (t === before) return;
@@ -234,7 +268,8 @@ function announce(before, t) {
 // thrust per tonne, see ships.js). Diagonal steps slide along a wall when the diagonal
 // itself is blocked.
 function step(dx, dy) {
-  if (shipyard.isOpen) return;
+  if (panelOpen()) return;
+  if (state.fight) return fightTurn({ act: "move", dir: [dx, dy], loop: 0 });
   const n = state.cruise ? state.stats.cruise : 1;
   for (let i = 0; i < n; i++) {
     const quiet = i > 0;
@@ -242,9 +277,290 @@ function step(dx, dy) {
     if (dx !== 0 && dy !== 0) moved = tryMove(dx, dy, true) || tryMove(dx, 0, true) || tryMove(0, dy, true) || tryMove(dx, dy, quiet);
     else moved = tryMove(dx, dy, quiet);
     // Stop cruising when something interesting is underfoot.
-    if (!moved || state.map.terrainAt(state.player.x, state.player.y).enter) break;
+    if (!moved || state.fight || wreckHere() || state.map.terrainAt(state.player.x, state.player.y).enter) break;
   }
   render();
+}
+
+// --- Husks, wrecks and fights ---------------------------------------------------------
+
+// The player's ship as a combat unit, at full strength.
+function repairHero() {
+  state.hero = heroUnit(state.loadout, state.progress.mind, state.player);
+}
+
+// Out of a fight the ship slowly recovers as it flies.
+function mend() {
+  const h = state.hero;
+  h.hull = Math.min(h.maxHull, h.hull + h.maxHull * 0.02);
+  h.shield = Math.min(h.maxShield, h.shield + h.maxShield * 0.1);
+  h.heat = Math.max(0, h.heat - COOLING);
+  h.overheated = false;
+}
+
+const clearedHere = () => (state.progress.cleared[state.system.seed] ??= {});
+
+// Shards owned, plus those waiting in wrecks anywhere in this galaxy.
+function shardsFound() {
+  const found = { ...state.progress.mind.shards };
+  for (const system of Object.values(state.progress.cleared)) for (const w of Object.values(system)) if (w) found[w[2]]++;
+  return found;
+}
+
+function placeShips() {
+  closeSystemShips();
+  const { system } = state;
+  state.units = new Units((x, y) => system.terrainAt(x, y).walkable);
+  const cleared = clearedHere();
+  for (const p of huskPosts(system)) {
+    if (p.id in cleared) {
+      const w = cleared[p.id];
+      if (w) state.wrecks.push({ id: p.id, x: w[0], y: w[1], shard: w[2] });
+    } else state.units.add({ ...newHusk(p.id, p), id: p.id });
+  }
+}
+
+const huskSeed = (id) => (state.system.seed + id * 7919) >>> 0;
+const newHusk = (id, pos) => huskUnit(state.loadout.hull, huskMind(shardsFound(), huskSeed(id)), state.progress.kills, { x: pos.x, y: pos.y });
+
+function closeSystemShips() {
+  setAuto(false);
+  state.fight = null;
+  state.units = null;
+  state.wrecks = [];
+  state.shots = [];
+  lossReport.close();
+  document.body.classList.remove("fighting");
+}
+
+const wreckHere = () => state.wrecks.find((w) => w.x === state.player.x && w.y === state.player.y);
+
+// After each step in a system: has a husk noticed us?
+function lookForHusks() {
+  if (!state.units || state.fight) return;
+  const { hero, units, player } = state;
+  const noticed = [];
+  units.near(player.x, player.y, WAKE_RANGE, (u) => { if (distance(u, player) <= WAKE_RANGE) noticed.push(u); });
+  if (!noticed.length) return;
+  stopMoving();
+  held.clear();
+  // A sleeping husk settles on its mind and strength now, for the shards and hull you have.
+  for (const u of noticed) {
+    const { seen, mind } = u;
+    Object.assign(u, newHusk(u.id, u));
+    if (u.mind === mind) u.seen = seen; // on another try you still know what you learned
+  }
+  Object.assign(hero, { x: player.x, y: player.y, facing: state.facing, program: state.progress.mind });
+  hero.hull = Math.ceil(hero.hull);
+  hero.shield = Math.floor(hero.shield);
+  units.add(hero);
+  state.fight = new Fight(units, hero);
+  state.fightStatus = state.fight.next() ? "Press Space to follow your mind, or act by hand." : "Your mind has no rule for this yet. Move closer by hand.";
+  document.body.classList.add("fighting");
+  message(`${noticed.length > 1 ? `${noticed.length} husks wake: drones` : "A husk wakes: a drone"} still running on a dead machine's shards.`);
+}
+
+// Space: let the mind take the turn. If no rule applies it hands you the controls instead,
+// and no time passes. Returns whether a turn was played.
+function followMind() {
+  const { fight } = state;
+  if (!fight || panelOpen()) return false;
+  const next = fight.next();
+  if (!next && !fight.hero.overheated) {
+    state.fightStatus = "No rule applies here. Take over: move or act by hand.";
+    setAuto(false);
+    render();
+    return false;
+  }
+  fightTurn(next);
+  return true;
+}
+
+let autoTimer = null;
+function setAuto(on) {
+  clearInterval(autoTimer);
+  state.auto = on && !!state.fight;
+  if (state.auto) {
+    autoTimer = setInterval(() => { if (!panelOpen()) followMind(); }, 450);
+    followMind();
+  }
+  render();
+}
+
+function describeTurn(e) {
+  const mine = e.unit === state.hero;
+  const name = mine ? "You" : "The husk";
+  const { decision: d, result: r } = e;
+  if (r.shutdown) return mine ? "Your ship is shut down and cooling." : "The husk is shut down and cooling.";
+  if (!d) return `${name} drift${mine ? "" : "s"}.`;
+  const by = mine && d.rule !== undefined ? `${lineName(d.rule)}: ` : "";
+  const verb = { fire: "fire", approach: "close in", retreat: "pull back", vent: "vent heat", brace: "brace", move: "move" }[d.act];
+  const did = mine ? verb : { fire: "fires", approach: "closes in", retreat: "pulls back", vent: "vents heat", brace: "braces" }[d.act];
+  const text = `${by}${name.toLowerCase()} ${did}${r.times > 1 ? ` x${r.times}` : ""}${r.dealt ? ` for ${r.dealt}` : ""}${r.ok ? "" : ` (${r.why})`}${r.overheated ? " and overheat" + (mine ? "" : "s") : ""}.`;
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+function fightTurn(decision) {
+  const { fight, hero } = state;
+  if (!fight || panelOpen()) return;
+  // Taking over by hand stops auto.
+  if (decision && decision.rule === undefined && state.auto) setAuto(false);
+  const foesBefore = [...fight.foes];
+  const events = fight.turn(hero.overheated ? null : decision);
+  state.turn++;
+  state.player = { x: hero.x, y: hero.y };
+  state.facing = hero.facing;
+  state.fightStatus = events.map(describeTurn).join(" ");
+  const now = performance.now();
+  state.shots = events.filter((e) => e.decision?.act === "fire" && !e.result.shutdown && e.result.times)
+    .map((e) => ({ from: { x: e.unit.x, y: e.unit.y }, to: { x: e.foe.x, y: e.foe.y }, dealt: e.result.dealt, mine: e.unit === hero, at: now }));
+  if (fight.over === "lost") loseFight();
+  else {
+    for (const u of foesBefore) if (u.hull <= 0) wreckHusk(u);
+    if (fight.over) endFight();
+  }
+  render();
+}
+
+function wreckHusk(u) {
+  const { progress } = state;
+  const shard = shardFrom(u.mind, shardsFound(), huskSeed(u.id));
+  clearedHere()[u.id] = [u.x, u.y, shard];
+  state.wrecks.push({ id: u.id, x: u.x, y: u.y, shard });
+  progress.kills++;
+  saveProgress(progress);
+  message("The husk breaks apart. A shard still glows in its wreck. Fly onto it to salvage it.");
+}
+
+function endFight() {
+  const { fight, hero, units } = state;
+  if (fight.over === "escaped") message("You outrun the husk. It drifts back to sleep.");
+  units.remove(hero);
+  // Husks that lost track of you recover while they sleep.
+  for (const u of units.all) if (u.hull < u.maxHull || u.heat || u.overheated) Object.assign(u, newHusk(u.id, u));
+  state.fight = null;
+  setAuto(false);
+  document.body.classList.remove("fighting");
+}
+
+function loseFight() {
+  setAuto(false);
+  const { fight } = state;
+  message("Your ship is destroyed.");
+  lossReport.open(fight.history, {
+    retry: () => {
+      lossReport.close();
+      undoFight();
+      state.player = { x: state.hero.x, y: state.hero.y };
+      lookForHusks();
+      message("You try that fight again.");
+      render();
+    },
+    edit: () => openMind(),
+    giveUp: () => {
+      lossReport.close();
+      undoFight();
+      state.player = { ...state.system.spawn };
+      state.overBody = null;
+      repairHero();
+      message("You limp back to the edge of the system and patch up.");
+      render();
+    },
+  });
+}
+
+// Puts everything back to the moment the fight began. Husks destroyed before the loss come
+// back too, so their wrecks have to go.
+function undoFight() {
+  const { fight, units, hero, progress } = state;
+  const cleared = clearedHere();
+  for (const { u } of fight.start) {
+    if (u === hero || !(u.id in cleared)) continue;
+    delete cleared[u.id];
+    progress.kills--;
+    state.wrecks = state.wrecks.filter((w) => w.id !== u.id);
+  }
+  fight.rewind();
+  units.remove(hero);
+  state.fight = null;
+  state.shots = [];
+  document.body.classList.remove("fighting");
+  saveProgress(progress);
+}
+
+function salvage(wreck) {
+  stopMoving();
+  held.clear();
+  state.wrecks = state.wrecks.filter((w) => w !== wreck);
+  clearedHere()[wreck.id] = null;
+  const { mind } = state.progress;
+  mind.shards[wreck.shard]++;
+  saveProgress(state.progress);
+  const s = SHARDS[wreck.shard];
+  message(`You salvage ${s.a}: ${s.word}.`);
+  openMind(`You salvaged ${s.a}. ${s.word}: ${s.gives[0].toLowerCase()}${s.gives.slice(1)}`);
+  render();
+}
+
+function openMind(note = null) {
+  if (shipyard.isOpen || mindEditor.isOpen) return;
+  setAuto(false);
+  stopMoving();
+  held.clear();
+  mindEditor.open(state.progress.mind, (mind) => {
+    // "Start over" also forgets how tough husks had become.
+    if (mind.shards.if + mind.shards.else + mind.shards.loop < shardTotal()) state.progress.kills = 0;
+    state.progress.mind = mind;
+    state.hero.program = mind;
+    saveProgress(state.progress);
+    render();
+  }, { message: note, closed: render });
+}
+const shardTotal = () => Object.values(state.progress.mind.shards).reduce((a, b) => a + b, 0);
+document.getElementById("open-mind").addEventListener("click", (e) => { e.currentTarget.blur(); openMind(); });
+
+const SHOT_MS = 380;
+
+// Husks, wrecks and shots, drawn over the map. Only what's on screen is looked up.
+function drawShips(camX, camY, cols, rows, tile, offX, offY) {
+  const cx = (x) => offX + (x - camX + 0.5) * tile, cy = (y) => offY + (y - camY + 0.5) * tile;
+  const put = (img, x, y) => {
+    const w = (img.width * state.zoom) / SHIP_DETAIL, h = (img.height * state.zoom) / SHIP_DETAIL;
+    ctx.drawImage(img, cx(x) - w / 2, cy(y) - h / 2, w, h);
+  };
+  for (const w of state.wrecks) if (w.x >= camX && w.x < camX + cols && w.y >= camY && w.y < camY + rows) put(huskSprites.wreck[w.shard], w.x, w.y);
+  const { fight } = state;
+  state.units.near(camX + cols / 2, camY + rows / 2, Math.max(cols, rows) / 2 + 1, (u) => {
+    if (u === state.hero) return;
+    const awake = fight?.foes.includes(u);
+    put(awake && !u.overheated ? huskSprites.husk : huskSprites.dark, u.x, u.y);
+    if (awake) {
+      const w = tile * 0.9;
+      ctx.fillStyle = "#05060c";
+      ctx.fillRect(cx(u.x) - w / 2, cy(u.y) - tile * 0.62, w, Math.max(2, state.zoom));
+      ctx.fillStyle = "#ff5a4a";
+      ctx.fillRect(cx(u.x) - w / 2, cy(u.y) - tile * 0.62, (w * u.hull) / u.maxHull, Math.max(2, state.zoom));
+    }
+  });
+  const now = performance.now();
+  state.shots = state.shots.filter((s) => now - s.at < SHOT_MS);
+  for (const s of state.shots) {
+    ctx.globalAlpha = 1 - (now - s.at) / SHOT_MS;
+    ctx.strokeStyle = s.mine ? "#8fe0ff" : "#ff5a4a";
+    ctx.lineWidth = Math.max(1, state.zoom / 2);
+    ctx.beginPath();
+    ctx.moveTo(cx(s.from.x), cy(s.from.y));
+    ctx.lineTo(cx(s.to.x), cy(s.to.y));
+    ctx.stroke();
+    if (s.dealt) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `bold ${Math.max(12, tile * 0.5)}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.fillText(`-${s.dealt}`, cx(s.to.x), cy(s.to.y) - tile * 0.75);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (state.shots.length) render(); // keep fading
 }
 
 // --- Drawing ------------------------------------------------------------------------
@@ -336,6 +652,14 @@ function pruneChunkCanvases(map, c0x, c0y, c1x, c1y) {
   }
 }
 
+// How many tiles to slide the view so the fight panel doesn't cover the fight: the panel is
+// on the right, or along the bottom on a phone (see style.css).
+function viewShift() {
+  if (!state.fight) return { x: 0, y: 0 };
+  const tile = SPRITE_SIZE * state.zoom;
+  return canvas.width > 640 ? { x: Math.round(190 / tile), y: 0 } : { x: 0, y: Math.round((canvas.height * 0.25) / tile) };
+}
+
 let lastUnload = null;
 let lastDrawnMap = null;
 
@@ -345,9 +669,10 @@ function draw() {
   const tile = SPRITE_SIZE * state.zoom;
   const cols = Math.ceil(canvas.width / tile) + 1;
   const rows = Math.ceil(canvas.height / tile) + 1;
-  // Camera keeps the player centred.
-  const camX = state.player.x - Math.floor(cols / 2);
-  const camY = state.player.y - Math.floor(rows / 2);
+  // Camera keeps the player centred (off to one side of the panel during a fight).
+  const shift = viewShift();
+  const camX = state.player.x - Math.floor(cols / 2) + shift.x;
+  const camY = state.player.y - Math.floor(rows / 2) + shift.y;
   const offX = Math.floor((canvas.width - cols * tile) / 2);
   const offY = Math.floor((canvas.height - rows * tile) / 2);
 
@@ -380,6 +705,7 @@ function draw() {
   if (state.system) {
     drawSystemBorder(camX, camY, tile, offX, offY);
     drawBodies(camX, camY, cols, rows, tile, offX, offY);
+    drawShips(camX, camY, cols, rows, tile, offX, offY);
   }
 
   const px = offX + (state.player.x - camX) * tile;
@@ -421,11 +747,25 @@ function draw() {
   for (const c of map.chunks.values()) if (c.canvas) { painted++; imagePx += CHUNK_PX * CHUNK_PX; }
   for (const sp of bodySprites.values()) imagePx += sp.canvas.width * sp.canvas.height;
   memory += `   Painted chunks: ${painted}   Images ≈ ${((imagePx * 4) / 1048576).toFixed(1)} MB`;
+  const { hero } = state;
+  const hurt = hero.hull < hero.maxHull && !state.fight ? `   Hull ${Math.ceil(hero.hull)}/${hero.maxHull}` : "";
   hud.textContent =
-    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}   ${state.loadout.name} (${HULLS[state.loadout.hull].name})${state.cruise ? `   CRUISE x${state.stats.cruise}` : ""}\n` +
+    `Seed: ${state.seedText}   ${where}   ${hereName}   Turn ${state.turn}   ${state.loadout.name} (${HULLS[state.loadout.hull].name})${state.cruise ? `   CRUISE x${state.stats.cruise}` : ""}${hurt}\n` +
     `${memory}   Build ${BUILD}`;
   updateButtons();
+  updateFightPanel();
   drawMinimapMarker();
+}
+
+// The panel is rebuilt only when something in the fight changed, not on every frame.
+let fightPanelKey = null;
+function updateFightPanel() {
+  const { fight, auto, hero } = state;
+  const shown = fight && !lossReport.isOpen ? fight : null;
+  const k = shown ? [state.turn, fight.foes.length, fight.history.length, auto, state.fightStatus, hero.hull, JSON.stringify(hero.program)].join("|") : null;
+  if (k === fightPanelKey) return;
+  fightPanelKey = k;
+  fightPanel.update(shown, auto, state.fightStatus);
 }
 
 // Inside a system: faint orbit lines, a glow from the star, and a dashed ring at the edge.
@@ -634,6 +974,17 @@ function drawMinimapMarker() {
   const mctx = minimap.getContext("2d");
   mctx.drawImage(minimapBase, 0, 0);
   const { x0, y0, step } = minimapView;
+  if (state.units) {
+    // Better sensors pick up husks and wrecks from further away.
+    const reach = 60 + state.stats.sensors * 4;
+    const mark = (x, y, color) => {
+      if (Math.hypot(x - player.x, y - player.y) > reach) return;
+      mctx.fillStyle = color;
+      mctx.fillRect(Math.floor((x + 0.5 - x0) / step) - 1, Math.floor((y + 0.5 - y0) / step) - 1, 2, 2);
+    };
+    for (const u of state.units.all) if (u !== state.hero) mark(u.x, u.y, "#ff4040");
+    for (const w of state.wrecks) mark(w.x, w.y, SHARD_COLORS[w.shard]);
+  }
   const mx = Math.floor((player.x + 0.5 - x0) / step);
   const my = Math.floor((player.y + 0.5 - y0) / step);
   mctx.fillStyle = "#40ff80";
@@ -668,7 +1019,7 @@ function moveTick() {
   const [dx, dy] = heldDirection();
   if (dx === 0 && dy === 0) return stopMoving();
   step(dx, dy);
-  moveTimer = setTimeout(moveTick, MOVE_REPEAT);
+  if (!state.fight) moveTimer = setTimeout(moveTick, MOVE_REPEAT);
 }
 
 function stopMoving() {
@@ -682,26 +1033,40 @@ function keyId(e) {
 
 window.addEventListener("keydown", (e) => {
   if (shipyard.isOpen) return;
+  if (mindEditor.isOpen) {
+    if (e.key === "Escape") { e.preventDefault(); mindEditor.close(); }
+    return;
+  }
+  if (lossReport.isOpen) return lossReport.key(e);
   state.cruise = e.shiftKey;
   const id = keyId(e);
   const dir = KEYS[id];
   if (dir && !(e.ctrlKey || e.metaKey || e.altKey)) {
     e.preventDefault();
+    // In a fight every key press is one turn, so holding a key can't throw turns away.
+    if (state.fight) { if (!e.repeat) step(...dir); return; }
     if (e.repeat || held.has(id)) return;
     held.set(id, dir);
     if (moveTimer === null) {
       // First key: step now, then start repeating after a short delay.
       step(...heldDirection());
-      moveTimer = setTimeout(moveTick, MOVE_DELAY);
+      if (!state.fight) moveTimer = setTimeout(moveTick, MOVE_DELAY);
     }
     // Extra keys while already moving just change the direction of the next step.
     return;
+  }
+  if (state.fight) {
+    const act = Object.keys(ACTIONS)[Number(e.key) - 1];
+    if (e.key === " ") { e.preventDefault(); if (!e.repeat) followMind(); return; }
+    if (e.key === "p") return setAuto(!state.auto);
+    if (act) { if (!e.repeat) fightTurn({ act, loop: 0 }); return; }
   }
   if (e.key === "+" || e.key === "=") { state.zoom = Math.min(10, state.zoom + 1); render(); }
   else if (e.key === "-") { state.zoom = Math.max(1, state.zoom - 1); render(); }
   else if (e.key === "m") { state.showMinimap = !state.showMinimap; render(); }
   else if (e.key === "R") newWorld(Math.random().toString(36).slice(2, 8));
   else if (e.key === "f") openShipyard();
+  else if (e.key === "t") openMind();
   else if (e.key === "Enter" || e.key === "e") { e.preventDefault(); currentAction()?.run(); }
   else if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); leave(); }
 });
@@ -720,10 +1085,14 @@ window.addEventListener("blur", () => { held.clear(); stopMoving(); state.cruise
 // do nothing.
 canvas.addEventListener("pointerdown", (e) => {
   const r = canvas.getBoundingClientRect();
-  const dx = e.clientX - (r.left + r.width / 2);
-  const dy = e.clientY - (r.top + r.height / 2);
   const t = ((SPRITE_SIZE * state.zoom) / 2) * (r.width / canvas.width);
+  const shift = viewShift();
+  const dx = e.clientX - (r.left + r.width / 2) + shift.x * 2 * t;
+  const dy = e.clientY - (r.top + r.height / 2) + shift.y * 2 * t;
   if (Math.hypot(dx, dy) < t) return;
+  // In a fight, tapping your target fires at it.
+  const foe = state.fight?.target;
+  if (foe && Math.hypot(dx / (2 * t) - (foe.x - state.player.x), dy / (2 * t) - (foe.y - state.player.y)) < 0.8) return fightTurn({ act: "fire", loop: 0 });
   const slice = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)); // -4..4, 0 = east
   const a = (slice * Math.PI) / 4;
   step(Math.round(Math.cos(a)), Math.round(Math.sin(a)));
@@ -735,10 +1104,15 @@ function applyLoadout(loadout) {
   state.loadout = loadout;
   state.ship = composeShip(loadout);
   state.stats = shipStats(loadout);
+  const health = state.hero ? state.hero.hull / state.hero.maxHull : 1;
+  repairHero();
+  state.hero.hull *= health; // refitting doesn't patch damage
+  if (state.system) placeShips(); // husks are matched to your hull
   render();
 }
 
 function openShipyard() {
+  if (state.fight) return message("No refitting in the middle of a fight.");
   stopMoving();
   held.clear();
   shipyard.open(state.loadout, (l) => {
@@ -762,4 +1136,4 @@ resize();
 
 // Exposed for debugging in the browser console.
 window.__flush = flushRender; // lets tests draw synchronously
-window.game = { state, openShipyard, applyLoadout, newWorld, tryMove, enterSystem, enterSector, leave, currentAction };
+window.game = { state, openShipyard, applyLoadout, newWorld, tryMove, step, enterSystem, enterSector, leave, currentAction, followMind, fightTurn, setAuto, openMind };
