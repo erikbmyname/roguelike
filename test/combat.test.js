@@ -88,6 +88,16 @@ test("a loss names the rule that fired out of range", () => {
   assert.equal(wasted.rule, 0);
 });
 
+test("a low hull rule that never gets its turn is reported", () => {
+  const f = fight(mind([IF("in_range", "fire"), IF("hull_low", "retreat")], APPROACH), { kills: 6 });
+  Object.assign(f.target, { hull: 500, maxHull: 500 });
+  play(f);
+  assert.equal(f.over, "lost");
+  const low = explainLoss(f.history).findings.find((x) => /under 40%/.test(x.text));
+  assert.equal(low.rule, 0);
+  assert.match(low.fix, /Move your low hull rule/);
+});
+
 test("rewinding a fight replays identically", () => {
   const f = fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 });
   play(f);
