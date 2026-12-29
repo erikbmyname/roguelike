@@ -292,7 +292,9 @@ export class Fight {
       hull: hero.hull, maxHull: hero.maxHull, heat: hero.heat, distance: distance(hero, foe),
       rule: decision?.rule ?? null, act: decision?.act ?? null, loop: decision?.loop ?? 0,
       line: decision?.rule != null ? lineText(hero.program, decision.rule) : null,
-      handlesLowHull: hero.program.rules.some((r) => r.when === "hull_low"),
+      // Low hull: did the line that ran answer it, or is there one it never got to?
+      forLowHull: hero.program.rules[decision?.rule]?.when === "hull_low",
+      hasLowHull: hero.program.rules.some((r) => r.when === "hull_low"),
     };
     Object.assign(entry, play(hero, foe, decision));
     const before = hero.hull + hero.shield;
@@ -348,7 +350,7 @@ export function explainLoss(history) {
     const next = history[i + 1];
     if (h.overheated) add("overheat", h, h.taken + (next?.shutdown ? next.taken : 0));
     else if (!h.ok) add("wasted", h, h.taken);
-    else if (h.hull / h.maxHull < LOW && (h.act === "fire" || h.act === "approach") && !h.handlesLowHull) add("lowhull", h, h.taken);
+    else if (h.hull / h.maxHull < LOW && (h.act === "fire" || h.act === "approach") && !h.forLowHull) add("lowhull", h, h.taken);
   });
   const findings = [...groups.values()].filter((g) => g.cost > 0).sort((a, b) => b.cost - a.cost).map((g) => {
     const name = who(g.rule);
@@ -361,7 +363,7 @@ export function explainLoss(history) {
       fix: g.why === "out of range" ? "Only fire when the enemy is in range." : g.why === "no weapons fitted" ? "Fit a weapon in the shipyard." : "Give the ship something else to do there." };
     return { ...base,
       text: `Your hull fell under 40% by turn ${g.first.turn} and ${g.rule === null ? "you" : name} kept ${g.first.act === "fire" ? "firing" : "closing in"}. That cost you ${g.cost}.`,
-      fix: "Add a rule for low hull, such as retreat or brace, above it." };
+      fix: g.rule !== null && g.first.hasLowHull ? "Move your low hull rule above it, so it gets its turn." : "Add a rule for low hull, such as retreat or brace, above it." };
   });
   const byLine = new Map();
   for (const h of history) {
