@@ -10,7 +10,7 @@
 //
 // Everything is drawn north-facing first, then rotated: exact 90° turns for E, S and W, and
 // a nearest-neighbour 45° turn for the diagonals.
-import { SPRITE_SIZE } from "./sprites.js?v=17";
+import { SPRITE_SIZE } from "./sprites.js?v=18";
 
 // ---------------------------------------------------------------------------------------
 // Hulls. Shapes are a half-width per row from nose to tail (the hull is mirrored around its
@@ -150,6 +150,19 @@ export function shipStats(loadout) {
   // engines can still crawl one tile at a time on manoeuvring thrusters.
   s.cruise = Math.max(1, Math.min(8, Math.round((s.thrust / s.mass) * 3)));
   return s;
+}
+
+// How far each weapon type can hit, in tiles.
+export const WEAPON_RANGE = { turret: 5, laser: 6, missile: 8, rail: 9 };
+
+// Fitted weapons as [{ range, damage }], for combat (see combat.js).
+export function weaponsOf(loadout) {
+  const out = [];
+  for (const hp of HULLS[loadout.hull].hardpoints) {
+    const m = MODULES[loadout.modules[hp.id]];
+    if (m?.kind === "weapon") out.push({ range: WEAPON_RANGE[m.type], damage: m.stats.damage * (hp.pair ? 2 : 1) });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------

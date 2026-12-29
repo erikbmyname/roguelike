@@ -46,3 +46,17 @@ fully zoomed out, and is released when chunks scroll away or you switch screens.
 
 Both could be smoothed further by painting the next ring of chunks during idle time and by
 moving sprite painting into a Web Worker with `OffscreenCanvas`.
+
+## Combat (Build 18)
+
+Ships sit in a grid of 8x8-tile cells, so finding a target only checks cells within 13 tiles.
+Movement looks at the 8 neighbouring tiles and never searches for a path. Sleeping husks cost
+nothing. Rules run once per turn, never per frame.
+
+Measured in Node, every ship awake with 10 rules plus an ELSE, one full turn for all ships:
+
+| Ships | Median turn |
+| --- | --- |
+| 100 | 0.09 ms |
+| 500 | 0.7 ms |
+| 1,000 | 1.7 ms |

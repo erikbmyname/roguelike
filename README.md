@@ -17,7 +17,7 @@ python3 -m http.server 8000
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
 Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
-`+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
+`F` for the shipyard, `T` for the ship's mind, `+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
 The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy.
@@ -51,6 +51,10 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/bodies.js` | Paints the big star, planet, moon and station sprites on demand |
 | `src/sprites.js` | Builds every 8x8 sprite in code at startup (big stars are painted at 16x16 or 32x32 and cut into tiles), and the ship in 8 facings |
 | `src/main.js` | Screens, Enter/Leave, input, camera, rendering, minimap, message log |
+| `src/rules.js` | Ship minds: shards, conditions, actions and which rule wins |
+| `src/combat.js` | Turn-based combat, the ship grid used to find targets, and the loss analysis |
+| `src/husks.js` | The enemy: where husks sleep, their minds, what they drop, their sprites |
+| `src/mind-ui.js` | Rule editor, fight panel, loss report, and saving shards and rules |
 | `src/build.js` | Build number shown in the HUD |
 
 See [PERFORMANCE.md](PERFORMANCE.md) for how rendering and memory are kept cheap.
@@ -134,3 +138,27 @@ Press **F** (or the purple **Shipyard** button) to open the shipyard.
 - The loadout is saved in the browser (localStorage) and comes back on reload.
 
 Code: `src/ships.js` (hulls, modules, sprite composition, stats) and `src/shipyard.js` (the shipyard panel).
+
+## Ship minds and combat
+
+Thinking machines are outlawed. Shards of the old minds survive, and each one lets your ship do
+one kind of thinking. Husks (red dots on a system's minimap) are drones still running on them.
+
+- **Rules** are checked from the top each turn, and the first line that applies acts. Press **T**
+  to edit them. Every IF, ELSE and LOOP in use takes one shard of that kind.
+- You start with one **IF**. The first husk's wreck holds an **ELSE** and the next new kind is a
+  **LOOP**. After that, wrecks hold more IFs and LOOPs. Fly onto a wreck and press Enter.
+- **In a fight** one key press is one turn. Space follows the mind, `P` runs it automatically,
+  and movement keys or `1`-`5` take over by hand. If no rule applies, control comes back to you.
+- **Heat:** firing adds 3 and ships cool by 2 a turn. Each LOOP repeat adds 1 more than the last.
+  At 10 the ship overheats: it loses its next turn, drops its shields and takes double damage.
+- You see each of a husk's rules once it has used it.
+- **After a loss** a report names the rule that cost the most hull. Trying again restarts the same
+  fight. Combat has no randomness, so a different result comes from what you changed.
+- Husks match your hull size and toughen as you destroy more (up to 60% more hull).
+
+Shards, rules and cleared husks are saved in the browser. Combat logic has no DOM code. Test it
+with `node --test`.
+
+To add a condition or action, add it to `CONDITIONS` or `ACTIONS` in `rules.js`. A new action also
+needs a case in `perform` in `combat.js` and its verbs in `describeTurn` in `main.js`.

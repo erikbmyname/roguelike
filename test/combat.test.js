@@ -1,0 +1,130 @@
+// Run with: node --test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { decide, validMind, spareShards, startingMind } from "../src/rules.js";
+import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance } from "../src/combat.js";
+import { defaultLoadout } from "../src/ships.js";
+import { huskMind, shardFrom, huskPosts } from "../src/husks.js";
+import { StarSystem } from "../src/system.js";
+
+const IF = (when, act, loop = 0) => ({ when, act, loop });
+const mind = (rules, otherwise = null) => ({ rules, otherwise });
+const APPROACH = { act: "approach", loop: 0 };
+
+function fight(program, { hull = "scout", husk = "doubting", kills = 0, at = { x: 9, y: 0 }, walkable } = {}) {
+  const units = new Units(walkable);
+  const hero = heroUnit(defaultLoadout(hull), program, { x: 0, y: 0 });
+  units.add(hero);
+  units.add(huskUnit(hull, husk, kills, at));
+  return new Fight(units, hero);
+}
+function play(f, max = 60) {
+  while (!f.over && f.history.length < max) f.turn(f.next());
+  return f;
+}
+
+test("the first matching rule wins, then ELSE, then nothing", () => {
+  const me = { range: 6, heat: 8, maxHeat: 10, hull: 1, maxHull: 1 }, foe = { hull: 1, maxHull: 1 };
+  const p = mind([IF("heat_high", "vent"), IF("in_range", "fire")], APPROACH);
+  assert.equal(decide(p, me, foe, 3).rule, 0);
+  assert.equal(decide(p, { ...me, heat: 0 }, foe, 3).rule, 1);
+  assert.equal(decide(p, { ...me, heat: 0 }, foe, 9).rule, "else");
+  assert.equal(decide(mind(p.rules), { ...me, heat: 0 }, foe, 9), null);
+});
+
+test("a saved mind can't use more shards than you own", () => {
+  const m = validMind({ shards: { if: 1, else: 0, loop: 1 }, rules: [IF("in_range", "fire", 3), IF("heat_high", "vent")], otherwise: APPROACH });
+  assert.equal(m.rules.length, 1);
+  assert.equal(m.otherwise, null);
+  assert.deepEqual(spareShards(m), { if: 0, else: 0, loop: 0 });
+  assert.deepEqual(validMind({ shards: {}, rules: [IF("constructor", "fire"), null] }).rules, []);
+  assert.deepEqual(validMind("junk"), startingMind());
+});
+
+test("LOOP runs hotter each time and ends in an overheat, never an endless loop", () => {
+  const units = new Units();
+  const p = mind([IF("in_range", "fire", 4)]);
+  const hero = heroUnit(defaultLoadout("scout"), p, { x: 0, y: 0 });
+  const husk = huskUnit("cruiser", "doubting", 0, { x: 5, y: 0 });
+  units.add(hero);
+  units.add(husk);
+  const r = takeTurn(units, hero, husk, decide(p, hero, husk, 5));
+  assert.equal(r.times, 3); // 3 + 4 + 5 heat passes the limit of 10
+  assert.ok(r.overheated);
+  assert.ok(takeTurn(units, hero, husk, decide(p, hero, husk, 5)).shutdown);
+  assert.equal(hero.overheated, false);
+});
+
+test("more shards make a mind that wins more easily", () => {
+  assert.equal(play(fight(mind([IF("in_range", "fire")], APPROACH))).over, "won");
+  // Against the husk that loops, waiting for it to overheat beats trading shots.
+  const simple = play(fight(mind([IF("in_range", "fire")], APPROACH), { husk: "obsessed", kills: 6 }));
+  const clever = play(fight(mind([IF("foe_overheated", "fire", 2), IF("in_range", "brace")], APPROACH), { husk: "obsessed", kills: 6 }));
+  assert.equal(clever.over, "won");
+  assert.ok(clever.hero.hull > simple.hero.hull);
+});
+
+test("the starting IF alone leaves gaps the player has to fly", () => {
+  const f = fight(startingMind());
+  assert.equal(f.next(), null); // out of range: nothing applies
+  f.turn({ act: "move", dir: [1, 0], loop: 0 });
+  assert.equal(f.next().rule, 0);
+});
+
+test("a loss names the rule that overheated the ship", () => {
+  const f = play(fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 }));
+  assert.equal(f.over, "lost");
+  const { findings } = explainLoss(f.history);
+  assert.equal(findings[0].rule, 0);
+  assert.match(findings[0].text, /overheated/);
+});
+
+test("a loss names the rule that fired out of range", () => {
+  const f = fight(mind([IF("shield_low", "fire")]), { kills: 6, at: { x: 8, y: 0 } });
+  Object.assign(f.target, { range: 9, weapons: [{ range: 9, damage: 5 }] }); // it outranges you
+  play(f);
+  assert.equal(f.over, "lost");
+  const wasted = explainLoss(f.history).findings.find((x) => /out of range/.test(x.text));
+  assert.equal(wasted.rule, 0);
+});
+
+test("rewinding a fight replays identically", () => {
+  const f = fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 });
+  play(f);
+  f.rewind();
+  assert.equal(f.units.all.size, 2);
+  const again = play(new Fight(f.units, f.hero));
+  assert.deepEqual(again.history, f.history);
+});
+
+test("running far enough away ends the fight", () => {
+  const f = play(fight(mind([IF("heat_high", "vent"), IF("in_range", "retreat")], { act: "retreat", loop: 0 }), { at: { x: 5, y: 0 } }));
+  assert.equal(f.over, "escaped");
+  assert.ok(distance(f.hero, [...f.units.all].find((u) => u !== f.hero)) > 13);
+});
+
+test("ships never enter blocked tiles or share one", () => {
+  const f = fight(mind([IF("in_range", "approach")], APPROACH), { walkable: (x) => x !== 4 });
+  play(f, 10);
+  assert.ok(f.hero.x < 4);
+  const [a, b] = [...f.units.all];
+  assert.ok(a.x !== b.x || a.y !== b.y);
+});
+
+test("husks give ELSE first, then LOOP, and only drop shards their mind uses", () => {
+  assert.equal(huskMind({ if: 1, else: 0, loop: 0 }, 5), "doubting");
+  assert.equal(shardFrom("doubting", { if: 1, else: 0, loop: 0 }, 5), "else");
+  assert.equal(huskMind({ if: 1, else: 1, loop: 0 }, 5), "obsessed");
+  assert.equal(shardFrom("obsessed", { if: 1, else: 1, loop: 0 }, 5), "loop");
+});
+
+test("every system has a husk a short flight from where you arrive", () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const system = new StarSystem({ name: "Test", seed: seed * 7777, sizeCode: seed % 3, color: 0, nebula: null });
+    const posts = huskPosts(system);
+    assert.ok(posts.length >= 1);
+    const d = Math.hypot(posts[0].x - system.spawn.x, posts[0].y - system.spawn.y);
+    assert.ok(d >= 16 && d <= 26, `seed ${seed}: ${d}`);
+    for (const p of posts) assert.ok(system.terrainAt(p.x, p.y).walkable);
+  }
+});
