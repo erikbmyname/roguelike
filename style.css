@@ -128,10 +128,13 @@ html, body {
 .mind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #181b29; padding: 6px 8px; border-radius: 4px; }
 .mind-num { width: 1ch; opacity: 0.6; }
 .mind-tools { margin-left: auto; display: flex; gap: 4px; }
+.loop { display: inline-flex; gap: 4px; }
+.loop select { color: #ff9a3a; }
+.mind-panel .add-loop { background: none; color: #ff9a3a; border: 1px dashed #ff9a3a; }
 .mind-empty { opacity: 0.7; }
 .mind-add { display: flex; gap: 8px; margin-top: 8px; }
 .mind-panel select { font: inherit; background: #1c2030; color: #e8e2d0; border: 1px solid #3a4060; padding: 3px 4px; max-width: 100%; }
-.mind-tools button, .mind-add button, .fight-buttons button {
+.mind-tools button, .mind-add button, .loop button, .add-loop, .fight-buttons button {
   font: inherit; color: #fff; background: #3a4060; border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer;
 }
 .mind-panel button:disabled, .mind-panel select:disabled { opacity: 0.4; cursor: default; }

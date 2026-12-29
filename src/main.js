@@ -1,17 +1,17 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=18";
-import { StarSystem } from "./system.js?v=18";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=18";
-import { paintBody } from "./bodies.js?v=18";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=18";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=18";
-import { hashString } from "./rng.js?v=18";
-import { BUILD } from "./build.js?v=18";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=18";
-import { createShipyard, loadLoadout } from "./shipyard.js?v=18";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=18";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=18";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=18";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=18";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=19";
+import { StarSystem } from "./system.js?v=19";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=19";
+import { paintBody } from "./bodies.js?v=19";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=19";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=19";
+import { hashString } from "./rng.js?v=19";
+import { BUILD } from "./build.js?v=19";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=19";
+import { createShipyard, loadLoadout } from "./shipyard.js?v=19";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=19";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=19";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=19";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=19";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
