@@ -43,6 +43,35 @@ html, body {
   border: 2px solid #333;
   background: #000;
 }
+/* Map layers, under the minimap */
+#layers {
+  position: fixed;
+  top: 212px;
+  right: 8px;
+  box-sizing: border-box;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: rgba(10, 10, 16, 0.75);
+  border-radius: 4px;
+  font-size: 12px;
+}
+#layers[hidden] { display: none; }
+#layers button {
+  font: inherit;
+  text-align: left;
+  color: #e8e2d0;
+  background: #1c2030;
+  border: 1px solid #3a4060;
+  border-radius: 3px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+#layers button::before { content: "○ "; }
+#layers button[aria-pressed="true"] { color: #5affd0; border-color: #5affd0; }
+#layers button[aria-pressed="true"]::before { content: "● "; }
 #actions {
   position: fixed;
   right: 8px;

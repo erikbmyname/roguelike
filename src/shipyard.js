@@ -1,7 +1,7 @@
 // The shipyard: a panel over the game where you pick a hull and a module for every hardpoint,
 // with a live preview in all 8 facings and the ship's stats. Each ship's loadout is saved with
 // the fleet. Your first ship's is also saved here, so you start the next galaxy in it.
-import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=21";
+import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=22";
 
 const STORAGE_KEY = "space-roguelike:ship";
 

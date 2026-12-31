@@ -1,19 +1,20 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=21";
-import { StarSystem } from "./system.js?v=21";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=21";
-import { paintBody } from "./bodies.js?v=21";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=21";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=21";
-import { hashString } from "./rng.js?v=21";
-import { BUILD } from "./build.js?v=21";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=21";
-import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=21";
-import { SHARDS, ACTIONS, lineName, spareShards } from "./rules.js?v=21";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=21";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=21";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=21";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=21";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=21";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=22";
+import { StarSystem } from "./system.js?v=22";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=22";
+import { paintBody } from "./bodies.js?v=22";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=22";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=22";
+import { hashString } from "./rng.js?v=22";
+import { BUILD } from "./build.js?v=22";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=22";
+import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=22";
+import { SHARDS, ACTIONS, lineName, spareShards } from "./rules.js?v=22";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=22";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=22";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=22";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=22";
+import { LAYERS, loadLayers, saveLayers, createLayerPanel } from "./layers.js?v=22";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=22";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -51,6 +52,7 @@ const fleetScreen = createFleetScreen(document.getElementById("fleet"), {
   wait: () => waitForNews(),
   closed: () => render(),
 });
+const layerPanel = createLayerPanel(document.getElementById("layers"), (id) => toggleLayer(id));
 const panelOpen = () => shipyard.isOpen || mindEditor.isOpen || lossReport.isOpen || fleetScreen.isOpen;
 
 const state = {
@@ -79,6 +81,7 @@ const state = {
   turn: 0,
   zoom: 4, // screen pixels per sprite pixel
   showMinimap: true,
+  layers: loadLayers(), // what the maps show on top, see layers.js
 };
 
 // The seed in the URL, or the galaxy you were last in, so your other ships are still there.
@@ -708,8 +711,8 @@ function explorerInSystem(ship, system = state.system) {
 const headingOf = (dx, dy) => (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
 
 // On the star map: a ring round each star you know (with a square for a station and a red dot
-// for husks, once surveyed), wrecks of lost explorers, and the explorers with their courses.
-function drawFleetOnStars(camX, camY, cols, rows, tile, offX, offY) {
+// for husks, once surveyed), and wrecks of lost explorers.
+function drawKnownStars(camX, camY, cols, rows, tile, offX, offY) {
   const { fleet } = state;
   const cx = (x) => offX + (x - camX + 0.5) * tile, cy = (y) => offY + (y - camY + 0.5) * tile;
   const px = Math.max(1, state.zoom / 2);
@@ -740,28 +743,119 @@ function drawFleetOnStars(camX, camY, cols, rows, tile, offX, offY) {
     const r = tile * 1.1;
     ctx.strokeRect(cx(w.x) - r, cy(w.y) - r, r * 2, r * 2);
   }
-  for (const ship of fleet.ships) {
-    if (ship.phase === "lost" || ship.phase === "piloted") continue;
-    const at = fleet.position(ship);
-    let facing = 2, side = 1.4; // parked beside its star
-    if (ship.phase === "travel") {
-      side = 0;
-      facing = headingOf(ship.to.x - ship.from.x, ship.to.y - ship.from.y);
-      ctx.strokeStyle = "rgba(90, 255, 208, 0.35)";
-      ctx.setLineDash([tile * 0.3, tile * 0.3]);
-      ctx.beginPath();
-      ctx.moveTo(cx(at.x), cy(at.y));
-      ctx.lineTo(cx(ship.to.x), cy(ship.to.y));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    const sprites = spritesOf(ship.loadout), w = (sprites.size * state.zoom) / SHIP_DETAIL;
-    ctx.drawImage(sprites.facings[facing], cx(at.x) - side * tile - w / 2, cy(at.y) - w / 2, w, w);
-    ctx.fillStyle = EXPLORER_COLOR;
-    ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText(ship.name, cx(at.x) - side * tile, cy(at.y) - w / 2 - 6);
+}
+
+// --- Map layers -----------------------------------------------------------------------
+
+function toggleLayer(id) {
+  state.layers[id] = !state.layers[id];
+  saveLayers(state.layers);
+  render();
+}
+
+// Your other ships, on the map that's open: { ship, x, y, to } in its tiles. On the regional
+// map x and y are fractions of a sector. `to` is where a ship under way is heading.
+function shipsOnMap() {
+  const { fleet } = state;
+  const here = (p) => (state.layer === "region" ? { x: (p.x + 0.5) / SECTOR - 0.5, y: (p.y + 0.5) / SECTOR - 0.5 } : { x: p.x, y: p.y });
+  return fleet.ships.filter((s) => s.phase !== "lost" && s.phase !== "piloted")
+    .map((ship) => ({ ship, ...here(fleet.position(ship)), to: ship.phase === "travel" ? here(ship.to) : null }));
+}
+
+const MAP_COVERS = ["hud", "minimap", "layers", "log", "actions", "help"].map((id) => document.getElementById(id));
+// Does a box around (x, y) touch any of these panels?
+const covered = (covers, x, y, halfW, halfH) =>
+  covers.some((c) => c.width && x + halfW > c.left && x - halfW < c.right && y + halfH > c.top && y - halfH < c.bottom);
+
+// The "Your ships" layer: each ship with its name and course, and an arrow at the edge of the
+// screen for ships beyond it. Ships in the same spot share one marker.
+function drawShipsLayer(camX, camY, tile, offX, offY) {
+  const region = state.layer === "region";
+  const cx = (x) => offX + (x - camX + 0.5) * tile, cy = (y) => offY + (y - camY + 0.5) * tile;
+  ctx.save();
+  ctx.lineWidth = Math.max(1, state.zoom / 2);
+  ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+  // The panels lying over the map. A ship behind one counts as off screen.
+  const covers = MAP_COVERS.filter((e) => !e.hidden).map((e) => e.getBoundingClientRect());
+  const spots = new Map();
+  for (const s of shipsOnMap()) {
+    const x = Math.round(s.x), y = Math.round(s.y), k = `${x},${y}`;
+    if (!spots.has(k)) spots.set(k, { x, y, ships: [] });
+    spots.get(k).ships.push(s);
+    if (!s.to) continue;
+    ctx.strokeStyle = "rgba(90, 255, 208, 0.35)";
+    ctx.setLineDash([tile * 0.3, tile * 0.3]);
+    ctx.beginPath();
+    ctx.moveTo(cx(s.x), cy(s.y));
+    ctx.lineTo(cx(s.to.x), cy(s.to.y));
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
+  for (const { x, y, ships } of spots.values()) {
+    const sx = cx(x), sy = cy(y);
+    if (sx < 0 || sy < 0 || sx > canvas.width || sy > canvas.height || covered(covers, sx, sy, 4, 4)) {
+      drawEdgeArrow(sx, sy, x, y, ships, covers);
+      continue;
+    }
+    if (region) {
+      // Outline the sector. The ships themselves go in the label, clear of the one you fly.
+      ctx.strokeStyle = EXPLORER_COLOR;
+      ctx.strokeRect(sx - tile / 2, sy - tile / 2, tile, tile);
+      ships.forEach((s, i) => shipLabel(s.ship, sx, sy - tile / 2 - 14 - i * 20, true));
+      continue;
+    }
+    ships.forEach((s, i) => {
+      const sprites = spritesOf(s.ship.loadout), w = (sprites.size * state.zoom) / SHIP_DETAIL;
+      // Parked ships sit beside their star.
+      const px = cx(s.x) - (s.to ? 0 : 1.4 * tile), py = cy(s.y);
+      ctx.drawImage(sprites.facings[s.to ? headingOf(s.to.x - s.x, s.to.y - s.y) : 2], px - w / 2, py - w / 2, w, w);
+      shipLabel(s.ship, px, py - w / 2 - 12 - i * 16);
+    });
+  }
+  ctx.restore();
+}
+
+// A ship's name centred on a point, with a little picture of it if `icon`.
+function shipLabel(ship, x, y, icon = false) {
+  const size = 16, w = ctx.measureText(ship.name).width + (icon ? size + 4 : 0);
+  const left = x - w / 2;
+  ctx.fillStyle = "rgba(10, 10, 16, 0.75)";
+  ctx.fillRect(left - 4, y - 9, w + 8, 18);
+  if (icon) ctx.drawImage(spritesOf(ship.loadout).facings[2], left, y - size / 2, size, size);
+  ctx.fillStyle = EXPLORER_COLOR;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(ship.name, left + (icon ? size + 4 : 0), y);
+}
+
+// Points from the middle of the screen at a spot (sx, sy) out of sight, with the names of the
+// ships there and how many steps away it is. Sits as far out as it can without being covered.
+function drawEdgeArrow(sx, sy, x, y, ships, covers) {
+  const mx = canvas.width / 2, my = canvas.height / 2, dx = sx - mx, dy = sy - my;
+  const n = Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y));
+  const unit = state.layer === "region" ? "sector" : "tile";
+  const text = `${ships.map((s) => s.ship.name).join(", ")}, ${n} ${unit}${n === 1 ? "" : "s"}`;
+  const w = ctx.measureText(text).width, side = dy < 0 ? 24 : -24;
+  let t = Math.min(1, Math.max(40, mx - w / 2 - 12) / Math.abs(dx || 1e-9), (my - 40) / Math.abs(dy || 1e-9));
+  while (t * Math.hypot(dx, dy) > 60 && covered(covers, mx + dx * t, my + dy * t + side / 2, w / 2 + 6, 26)) t *= 0.95;
+  const ax = mx + dx * t, ay = my + dy * t;
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.fillStyle = EXPLORER_COLOR;
+  ctx.beginPath();
+  ctx.moveTo(12, 0);
+  ctx.lineTo(-6, -8);
+  ctx.lineTo(-6, 8);
+  ctx.fill();
+  ctx.restore();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const ty = ay + side;
+  ctx.fillStyle = "rgba(10, 10, 16, 0.75)";
+  ctx.fillRect(ax - w / 2 - 4, ty - 9, w + 8, 18);
+  ctx.fillStyle = EXPLORER_COLOR;
+  ctx.fillText(text, ax, ty);
 }
 
 const SHOT_MS = 380;
@@ -951,7 +1045,8 @@ function draw() {
   // Switching screens: drop the painted chunks of the screen we just left.
   if (lastDrawnMap && lastDrawnMap !== map) for (const chunk of lastDrawnMap.chunks.values()) chunk.canvas = chunk.twinkles = null;
   lastDrawnMap = map;
-  if (state.layer === "stars") drawFleetOnStars(camX, camY, cols, rows, tile, offX, offY);
+  if (state.layer === "stars") drawKnownStars(camX, camY, cols, rows, tile, offX, offY);
+  if (!state.system && state.layers.ships) drawShipsLayer(camX, camY, tile, offX, offY);
   if (state.system) {
     drawSystemBorder(camX, camY, tile, offX, offY);
     drawBodies(camX, camY, cols, rows, tile, offX, offY);
@@ -1004,6 +1099,7 @@ function draw() {
     `${state.fleet.ships.filter((s) => s.phase !== "piloted").map((s) => `${s.name}: ${fleetScreen.status(state.fleet, s)}`).join("   ")}\n` +
     `${memory}   Build ${BUILD}`;
   updateButtons();
+  layerPanel.update(state.layers, !state.system);
   updateFightPanel();
   drawMinimapMarker();
 }
@@ -1243,17 +1339,16 @@ function drawMinimapMarker() {
       mctx.fillStyle = EXPLORER_COLOR; // always shown: it's your ship
       mctx.fillRect(Math.floor((at.x - x0) / step) - 1, Math.floor((at.y - y0) / step) - 1, 3, 3);
     }
-  } else if (state.layer === "stars") {
-    for (const s of state.fleet.ships) {
-      if (s.phase === "lost" || s.phase === "piloted") continue;
-      const at = state.fleet.position(s);
-      mctx.fillStyle = EXPLORER_COLOR;
-      mctx.fillRect(Math.floor((at.x - x0) / step) - 1, Math.floor((at.y - y0) / step) - 1, 3, 3);
-    }
+  } else if (state.layers.ships) {
+    mctx.fillStyle = EXPLORER_COLOR;
+    for (const s of shipsOnMap()) mctx.fillRect(Math.floor((s.x + 0.5 - x0) / step) - 1, Math.floor((s.y + 0.5 - y0) / step) - 1, 3, 3);
   }
   const mx = Math.floor((player.x + 0.5 - x0) / step);
   const my = Math.floor((player.y + 0.5 - y0) / step);
-  mctx.fillStyle = "#40ff80";
+  // White with a dark edge, so it stands apart from your other ships.
+  mctx.fillStyle = "#000";
+  mctx.fillRect(mx - 2, my - 2, 5, 5);
+  mctx.fillStyle = "#fff";
   mctx.fillRect(mx - 1, my - 1, 3, 3);
 }
 
@@ -1331,7 +1426,9 @@ window.addEventListener("keydown", (e) => {
     if (e.key === "p") return setAuto(!state.auto);
     if (act) { if (!e.repeat) fightTurn({ act, loop: 0 }); return; }
   }
-  if (e.key === "+" || e.key === "=") { state.zoom = Math.min(10, state.zoom + 1); render(); }
+  const layer = !state.system && LAYERS[Number(e.key) - 1];
+  if (layer) { if (!e.repeat) toggleLayer(layer.id); }
+  else if (e.key === "+" || e.key === "=") { state.zoom = Math.min(10, state.zoom + 1); render(); }
   else if (e.key === "-") { state.zoom = Math.max(1, state.zoom - 1); render(); }
   else if (e.key === "m") { state.showMinimap = !state.showMinimap; render(); }
   else if (e.key === "R") newWorld(randomSeed());
