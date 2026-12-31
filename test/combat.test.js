@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decide, validMind, spareShards, startingMind } from "../src/rules.js";
+import { decide, validMind, roomFor, usedShards, startingMind } from "../src/rules.js";
 import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance } from "../src/combat.js";
 import { defaultLoadout } from "../src/ships.js";
 import { huskMind, shardFrom, huskPosts } from "../src/husks.js";
@@ -36,7 +36,7 @@ test("a saved mind can't use more shards than you own", () => {
   const m = validMind({ shards: { if: 1, else: 0, loop: 1 }, rules: [IF("in_range", "fire", 3), IF("heat_high", "vent")], otherwise: APPROACH });
   assert.equal(m.rules.length, 1);
   assert.equal(m.otherwise, null);
-  assert.deepEqual(spareShards(m), { if: 0, else: 0, loop: 0 });
+  assert.deepEqual(roomFor(m.shards, usedShards(m)), { if: 0, else: 0, loop: 0 });
   assert.deepEqual(validMind({ shards: {}, rules: [IF("constructor", "fire"), null] }).rules, []);
   assert.deepEqual(validMind("junk"), startingMind());
 });
@@ -121,6 +121,7 @@ test("husks give ELSE first, then LOOP, and only drop shards their mind uses", (
   assert.equal(huskMind({ if: 1, else: 0, loop: 0 }, 5), "doubting");
   assert.equal(shardFrom("doubting", { if: 1, else: 0, loop: 0 }, 5), "else");
   assert.equal(huskMind({ if: 1, else: 1, loop: 0 }, 5), "obsessed");
+  for (let s = 0; s < 50; s++) assert.equal(shardFrom("doubting", { if: 1, else: 1, loop: 0 }, s), "if"); // a second ELSE has no use
   assert.equal(shardFrom("obsessed", { if: 1, else: 1, loop: 0 }, 5), "loop");
 });
 

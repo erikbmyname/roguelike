@@ -160,9 +160,13 @@ Thinking machines are outlawed. Shards of the old minds survive, and each one le
 one kind of thinking. Husks (red dots on a system's minimap) are drones still running on them.
 
 - **Rules** are checked from the top each turn, and the first line that applies acts. Press **T**
-  to edit them. Every IF, ELSE and LOOP in use takes one shard of that kind.
+  to edit them.
+- **Shards are one pool that everything you own shares.** Using one never ties it up: with 3 IFs, your
+  own mind, every other ship and every station can each have up to 3 IF lines. A new shard works
+  everywhere at once.
 - You start with one **IF**. The first husk's wreck holds an **ELSE** and the next new kind is a
-  **LOOP**. After that, wrecks hold more IFs and LOOPs. Fly onto a wreck and press Enter.
+  **LOOP**. After that, wrecks hold more IFs and LOOPs, and each one raises the limit for
+  every program. Fly onto a wreck and press Enter.
 - **In a fight** one key press is one turn. Space follows the mind, `P` runs it automatically,
   and movement keys or `1`-`5` take over by hand. If no rule applies, control comes back to you.
 - **Heat:** firing adds 3 and ships cool by 2 a turn. Each LOOP repeat adds 1 more than the last.
@@ -180,13 +184,13 @@ needs a case in `perform` in `combat.js` and its verbs in `describeTurn` in `mai
 
 ## Ships that fly themselves
 
-You fly one ship. The others follow a program built from the same pool of shards. You start with
+You fly one ship. The others each follow a program of their own, which can use every shard you own. You start with
 your own ship and an explorer called Pathfinder. Press **G** for the fleet screen.
 
 - **Jump aboard** any ship from there to fly it, wherever it is. A jump takes 20 days to recharge,
   and you can't jump out of a fight. You never arrive within a husk's reach.
-- **The ship you leave** starts on its own rules. With no shards it ignores its order and sits where
-  you left it. Left near a station, it docks and repairs first. You can edit its rules while aboard.
+- **The ship you leave** starts on its own rules. Without an IF, ELSE or LOOP it ignores its
+  order and sits where you left it. Left near a station, it docks and repairs first. You can edit its rules while aboard.
 - **Combat rules (T) travel with you** and work in whichever ship you're flying. Each ship has its own
   modules, hull and wear, and the shipyard refits the one you're in.
 - **Parked ships are exposed:** if husks live in that system, each gets a 1 in 4 chance to hit it every
@@ -196,18 +200,18 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
 
 - **Orders are whole jobs**: survey the nearest unknown star, or survey toward the core. Flying,
   avoiding rocks and docking are free. Shards only buy judgment:
-  - No shards: the ship does its order once, then waits for you.
+  - Without any: the ship does its order once, then waits for you.
   - **LOOP** repeats the order until something stops it, and wears the ship out twice as fast.
   - **IF** breaks off when its hull is low, its wear is high, a husk spots it, or a system is crowded.
   - **ELSE** is what it does when nothing above applies.
-- Shards can only be moved in or out while the ship is docked.
+- A ship's rules can only be changed while it is docked or you are aboard.
 - **Time** passes only when you move or wait: a tile inside a system is a tenth of a day, a tile on
   the star map is a day, and a sector on the regional map is 64 days.
 - **Surveyed stars** get a green ring on the star map, with a square for a station and a red dot for
   husks. Entering one shows all its husks on the minimap.
 - **Danger:** each husk in a system has a 1 in 4 chance of hitting a surveying ship. At full wear it
   breaks down, and husks hit it for double. Docking repairs both.
-- **A lost ship** leaves its shards in a wreck in that system. A report names the line that kept it out
+- **A lost ship** costs you no shards. A report names the line that kept it out
   there and suggests a fix. It isn't replaced unless one of your stations does it.
 
 In simulated runs from 60 galaxies, a LOOP alone surveyed about 4 stars and never survived. Adding
@@ -223,16 +227,14 @@ You start with one station, your home port. Docking at another (fly onto it and 
 yours. Program them from the **Stations** tab of the fleet screen (**G**), wherever you are.
 
 - **Ship designs:** a station copies the hull, modules and rules of a ship docked there. You can edit
-  a design's rules for free, and choose whether new ships are sent out or kept docked.
-- **Programs** use the same shards as ships:
-  - No shards: it builds one ship each time you press **Do it once**.
+  a design's rules, and choose whether new ships are sent out or kept docked.
+- **Programs** have the same limits as ships:
+  - Without any IF, ELSE or LOOP: it builds one ship each time you press **Do it once**.
   - **IF** you have fewer than N of a design, or you lost one, build one. It stays active.
   - **LOOP** repeats the order until the berths are full.
   - **ELSE** is what it does when nothing above applies.
-- **Services:** build a ship, or send a tug to bring back the shards in a wreck. A station does one job
-  at a time, so the order of its rules decides what comes first.
-- **A new ship needs its design's shards** from your spare ones. If there aren't enough it waits in dock,
-  and sets out by itself when there are.
+- **Services:** building ships is the only one so far. A station does one job at a time, so the order of
+  its rules decides what comes first.
 - **Limits:** a scout takes 15 days, a corvette 30, a frigate 60 and a cruiser 120. Each station gives you
   4 berths, shared by the whole fleet. All stations around one star count as one.
 
