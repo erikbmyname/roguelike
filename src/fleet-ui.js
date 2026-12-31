@@ -1,10 +1,10 @@
 // The fleet screen: what each ship is doing, its program, your stations, and the latest reports.
 // The ships themselves are in fleet.js.
-import { MAX_WEAR, DAY, hasShards } from "./fleet.js?v=25";
-import { planFor } from "./stations.js?v=25";
-import { el, bar } from "./mind-ui.js?v=25";
-import { programRows, addLineButtons } from "./program-ui.js?v=25";
-import { stationsTab } from "./station-ui.js?v=25";
+import { MAX_WEAR, DAY, hasShards } from "./fleet.js?v=26";
+import { planFor } from "./stations.js?v=26";
+import { el, bar } from "./mind-ui.js?v=26";
+import { programRows, programText, addLineButtons } from "./program-ui.js?v=26";
+import { stationsTab } from "./station-ui.js?v=26";
 
 const STORAGE_KEY = "space-roguelike:fleet";
 
@@ -46,7 +46,7 @@ export function createFleetScreen(root, on) {
 
   function shipCard(ship) {
     const p = ship.program, pool = poolNow();
-    const refit = fleet.canRefit(ship), idle = fleet.isIdle(ship);
+    const idle = fleet.isIdle(ship);
     const piloted = ship.phase === "piloted";
     const recharge = fleet.jumpAt === null ? 0 : Math.ceil((fleet.jumpAt - fleet.time) / DAY);
     const edit = (fn) => (v) => { fn(v); on.edited(); };
@@ -55,9 +55,9 @@ export function createFleetScreen(root, on) {
       el("h3", {}, ship.name, el("span.ship-status", {}, ` ${status(fleet, ship)}`)),
       el("div.ship-bars", {}, bar("Hull", ship.hull, ship.maxHull, "hull"), bar("Wear", ship.wear, MAX_WEAR, "heat")),
       piloted ? el("p", {}, "What it does when you jump to another ship:") : null,
-      programRows(p, { pool, refit, canOrder: refit || idle, running: idle ? null : ship.line, edit }),
+      piloted ? programRows(p, { pool, edit }) : programText(p, idle ? null : ship.line),
       piloted ? el("p.mind-lore", {}, `${hasShards(ship) ? "It starts on these as soon as you leave." : "Without an IF, ELSE or LOOP it won't follow its order. It sits where you leave it, and husks in that system can shoot at it."} Leave it near a station and it docks there first.`) : null,
-      refit ? addLineButtons(p, { pool, edit }) : el("p.mind-lore", {}, "Its rules can only be changed while it is docked."),
+      piloted ? addLineButtons(p, { pool, edit }) : el("p.mind-lore", {}, "Jump aboard to change its rules."),
       el("div.fight-buttons", {},
         piloted ? null : el("button.jump", { disabled: !fleet.canJump(ship), title: "Take the controls of this ship, wherever it is", onclick: () => on.jump(ship) },
           recharge ? `Jump aboard (ready in ${recharge} day${recharge === 1 ? "" : "s"})` : "Jump aboard"),

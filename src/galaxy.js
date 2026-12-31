@@ -3,11 +3,11 @@
 //
 // Each star here is one tile. Flying onto it and pressing Enter opens its solar system
 // (see system.js), which is generated from the star's own seed.
-import { fractalNoise } from "./noise.js?v=25";
-import { hash2 } from "./rng.js?v=25";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=25";
-import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=25";
-import { densityAt, SECTOR, RegionMap } from "./region.js?v=25";
+import { fractalNoise } from "./noise.js?v=26";
+import { hash2 } from "./rng.js?v=26";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=26";
+import { ChunkedMap, CHUNK_SIZE } from "./chunks.js?v=26";
+import { densityAt, SECTOR, RegionMap } from "./region.js?v=26";
 
 export { CHUNK_SIZE };
 

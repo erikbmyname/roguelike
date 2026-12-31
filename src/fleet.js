@@ -13,13 +13,13 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=25";
-import { StarSystem } from "./system.js?v=25";
-import { huskPosts } from "./husks.js?v=25";
-import { TERRAIN } from "./tiles.js?v=25";
-import { hash2 } from "./rng.js?v=25";
-import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=25";
-import { SERVICES, BERTHS, MAX_DESIGNS, planFor, replaces, newStation, validStation, designOf } from "./stations.js?v=25";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=26";
+import { StarSystem } from "./system.js?v=26";
+import { huskPosts } from "./husks.js?v=26";
+import { TERRAIN } from "./tiles.js?v=26";
+import { hash2 } from "./rng.js?v=26";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=26";
+import { SERVICES, BERTHS, MAX_DESIGNS, planFor, replaces, newStation, validStation, designOf } from "./stations.js?v=26";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.
