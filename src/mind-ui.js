@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=20";
-import { distance, explainLoss } from "./combat.js?v=20";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=21";
+import { distance, explainLoss } from "./combat.js?v=21";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
@@ -216,8 +216,9 @@ export function createFightPanel(root, on) {
 export function createLossReport(root) {
   let actions = null;
   return {
-    // on: { edit, retry, giveUp }
-    open(history, on) {
+    // on: { edit, done }. `next` names the ship you wake up in; without one the run is over and
+    // `summary` says how it went.
+    open(history, { name, next, summary }, on) {
       actions = on;
       const { findings, byLine } = explainLoss(history);
       const top = findings[0];
@@ -225,14 +226,15 @@ export function createLossReport(root) {
       const what = (h) => h.shutdown ? "overheated, no turn"
         : `${h.act === "move" ? "moved" : ACTIONS[h.act]?.label ?? "drifted"}${h.times > 1 ? ` x${h.times}` : ""}${h.ok ? "" : ` (${h.why})`}${h.overheated ? ", overheated" : ""}`;
       root.replaceChildren(el("div.yard-panel.report", { role: "dialog", ariaLabel: "Loss report" },
-        el("h2", {}, `Your ship was destroyed on turn ${history.length}`),
+        el("h2", {}, `${name} was destroyed on turn ${history.length}`),
+        next ? null : el("div.run-over", {}, el("b", {}, "That was your last ship. The run is over."), el("p", {}, summary)),
         el("div.blame", {},
           el("div", {}, top.rule === null ? "What let you down" : "The rule that let you down"),
           el("b", {}, top.line ?? "Flying by hand"),
           el("p", {}, top.text),
           el("p", {}, `Try this: ${top.fix}`)),
         ...findings.slice(1, 3).map((f) => el("p", {}, `Also: ${f.text}`)),
-        history[0].hull < history[0].maxHull * 0.7 ? el("p", {}, `You also went in damaged, with ${history[0].hull} of ${history[0].maxHull} hull. Leaving the fight repairs your ship.`) : null,
+        history[0].hull < history[0].maxHull * 0.7 ? el("p", {}, `You also went in damaged, with ${history[0].hull} of ${history[0].maxHull} hull. Your hull recovers slowly as you fly.`) : null,
         el("table", {}, el("tr", {}, ...["Who decided", "Turns", "Dealt", "Taken"].map((t) => el("th", {}, t))),
           ...byLine.map((t) => el("tr", {}, el("td", {}, t.shutdown ? "Shut down from overheating" : t.line ?? "You, by hand"),
             ...[t.turns, t.dealt, t.taken].map((n) => el("td", {}, String(n)))))),
@@ -241,15 +243,13 @@ export function createLossReport(root) {
             ...history.map((h) => el(`tr${!h.shutdown && h.rule === top.rule && h.line === top.line ? ".blamed" : ""}`, {},
               ...[h.turn, label(h), what(h), h.distance, h.heat, h.dealt, h.taken, h.hullAfter].map((v) => el("td", {}, String(v))))))),
         el("div.yard-buttons", {},
-          el("button", { onclick: on.giveUp }, "Leave the fight (Esc)"),
           el("button", { onclick: on.edit }, "Edit rules (T)"),
-          el("button.yard-apply", { onclick: on.retry }, "Try again (Enter)"))));
+          el("button.yard-apply", { onclick: on.done }, next ? `Wake up aboard ${next} (Enter)` : "Start a new galaxy (Enter)"))));
       root.hidden = false;
     },
     close() { root.hidden = true; },
     key(e) {
-      if (e.key === "Escape") actions.giveUp();
-      else if (e.key === "Enter") actions.retry();
+      if (e.key === "Enter") actions.done();
       else if (e.key === "t") actions.edit();
       else return;
       e.preventDefault();

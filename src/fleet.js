@@ -1,5 +1,5 @@
-// Ships that fly themselves. You operate one ship; the others follow a program built from the
-// same shards. Their orders are whole jobs ("survey the nearest unknown star"), so flying,
+// Your ships. You fly one (phase "piloted") and can jump to any other; the rest follow a program
+// built from the same shards. Their orders are whole jobs ("survey the nearest unknown star"), so flying,
 // avoiding rocks and docking cost nothing, and shards only buy judgment.
 //
 // A program is { rules: [{ when, act }], order: { act, loop }, otherwise: { act, loop } | null }:
@@ -12,20 +12,20 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=20";
-import { StarSystem } from "./system.js?v=20";
-import { huskPosts } from "./husks.js?v=20";
-import { TERRAIN } from "./tiles.js?v=20";
-import { hash2 } from "./rng.js?v=20";
-import { SHARDS } from "./rules.js?v=20";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=21";
+import { StarSystem } from "./system.js?v=21";
+import { huskPosts } from "./husks.js?v=21";
+import { TERRAIN } from "./tiles.js?v=21";
+import { hash2 } from "./rng.js?v=21";
+import { SHARDS } from "./rules.js?v=21";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=21";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.
 export const TICKS = { system: 1, stars: DAY, region: 64 * DAY };
 
 export const MAX_WEAR = 10;
-const HULL = 60;
-const HIT = 12; // hull lost each time a husk spots the ship
+const HIT = 0.2; // share of a full hull lost each time a husk spots the ship
 const SPOT_CHANCE = 0.25; // per husk, per survey
 const WEAR = 1; // per survey...
 const LOOP_WEAR = 2; // ...or this much when a LOOP drives it
@@ -35,11 +35,14 @@ const SURVEY_TIME = 15 * DAY;
 const REPAIR_TIME = 10 * DAY;
 const ADRIFT_TIME = 20 * DAY;
 const REPLACE_TIME = 30 * DAY;
+const WATCH_TIME = 15 * DAY; // how often husks get a chance at a ship parked in their system
+export const JUMP_RECHARGE = 20 * DAY;
 const CROWD = 4;
-const NAMES = ["Pathfinder", "Pathfinder II", "Pathfinder III", "Pathfinder IV", "Pathfinder V", "Pathfinder VI", "Pathfinder VII", "Pathfinder VIII", "Pathfinder IX"];
+const ROMAN = ["II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+const markName = (base, mark) => (mark > 1 ? `${base} ${ROMAN[mark - 2] ?? mark}` : base);
 
-// What the explorer is built from, for drawing it.
-export const EXPLORER_LOADOUT = { name: "Pathfinder", hull: "corvette", modules: { nose: null, wings: null, engines: "ion_m", util: "sensor_s" } };
+// What the first explorer is built from. Armed, because you may wake up in it.
+const EXPLORER_LOADOUT = { name: "Pathfinder", hull: "corvette", modules: { nose: "laser_m", wings: "laser_s", engines: "ion_m", util: "sensor_s" } };
 
 // test(ship, husks in the system it is surveying)
 export const TRIP_CONDITIONS = {
@@ -94,13 +97,16 @@ function validProgram(p, spare) {
 }
 
 const keyOf = (p) => `${p.x},${p.y}`;
+const maxHullOf = (loadout) => 20 + shipStats(loadout).armor; // the same as in a fight, see combat.js
+const hasShards = (ship) => Object.values(usedByProgram(ship.program)).some(Boolean);
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export class Fleet {
   // cleared(): the player's record of destroyed husks, { star seed: { husk id: ... } }.
   // spare: shards not used by the player's own ship, for checking saved programs.
-  constructor(seed, { saved = null, cleared = () => ({}), spare = { if: 0, else: 0, loop: 0 } } = {}) {
+  // flagship: the loadout of the ship you start in.
+  constructor(seed, { saved = null, flagship = defaultLoadout("scout"), cleared = () => ({}), spare = { if: 0, else: 0, loop: 0 } } = {}) {
     this.seed = seed;
     this.cleared = cleared;
     this.facts = new Map(); // star seed -> what a survey finds there
@@ -111,7 +117,7 @@ export class Fleet {
     this.home = ok ? saved.home : this.findHome();
     this.wrecks = ok && Array.isArray(saved.wrecks) ? saved.wrecks : []; // { x, y, seed, name, shards }
     this.news = ok && Array.isArray(saved.news) ? saved.news : []; // the last few reports: { day, text, fix? }
-    this.built = ok ? Number(saved.built) || 1 : 1;
+    this.jumpAt = ok ? saved.jumpAt ?? null : null; // when you can jump again, or null for now
     this.known[keyOf(this.home)] ??= 2;
     const left = { ...spare };
     // Shards in wrecks come out of the pool too. If the numbers don't add up, forget the wrecks.
@@ -120,18 +126,42 @@ export class Fleet {
       this.wrecks = [];
       Object.assign(left, spare);
     }
-    this.ships = ok ? saved.ships.map((s) => ({ ...s, program: validProgram(s.program, left) })) : [this.launchShip()];
+    this.ships = ok ? saved.ships.map((s) => this.restore(s, left, saved.built)) : [this.launchShip({ base: "Pathfinder", loadout: EXPLORER_LOADOUT })];
+    // A new game, or a save from before your own ship was part of the fleet.
+    if (!ok || !saved.ships.some((s) => s.loadout)) {
+      const { x, y } = new Galaxy(seed).spawn;
+      this.ships.push({ ...this.launchShip({ base: flagship.name, loadout: flagship, flagship: true }), x, y, phase: "piloted" });
+    }
   }
 
   toJSON() {
-    const { seed, time, known, home, wrecks, news, built, ships } = this;
-    return { seed, time, known, home, wrecks, news, built, ships };
+    const { seed, time, jumpAt, known, home, wrecks, news, ships } = this;
+    return { seed, time, jumpAt, known, home, wrecks, news, ships };
+  }
+
+  // A ship from storage. Explorers saved before Build 21 have no loadout; `built` counted them.
+  restore(s, spare, built) {
+    const loadout = s.loadout ? validLoadout(s.loadout) : { ...EXPLORER_LOADOUT, name: s.name };
+    const maxHull = maxHullOf(loadout);
+    const ship = { base: "Pathfinder", mark: Number(built) || 1, flagship: false, at: null, ...s, loadout, maxHull, hull: Math.min(s.hull, maxHull), program: validProgram(s.program, spare) };
+    if (ship.phase === "waiting") ship.until ??= this.nextWatch(ship);
+    return ship;
   }
 
   // --- The map ---
 
   star(p) {
     return starCellAt(this.seed, p.x, p.y);
+  }
+
+  // The star exactly at a spot, or null in open space.
+  starAt(p) {
+    const s = this.star(p);
+    return s && s.x === p.x && s.y === p.y ? s : null;
+  }
+
+  placeName(p) {
+    return this.starAt(p)?.name ?? (keyOf(p) === keyOf(this.home) ? "home" : "open space");
   }
 
   // What a survey of a star finds. Read straight from the system's seed, so it's what you
@@ -213,11 +243,14 @@ export class Fleet {
 
   // --- Ships ---
 
-  // phase: "docked" or "waiting" (idle), "travel", "survey", "repair", "adrift" or "lost".
-  launchShip() {
+  // phase: "piloted" (you're aboard), "docked" or "waiting" (idle), "travel", "survey",
+  // "repair", "adrift" or "lost". `at` is where in a system you left it, if you did.
+  // A replacement has the same design and the next `mark`: Pathfinder, Pathfinder II...
+  launchShip({ base, mark = 1, loadout, flagship = false }) {
+    const name = markName(base, mark), maxHull = maxHullOf(loadout);
     return {
-      name: NAMES[this.built - 1] ?? `Pathfinder ${this.built}`, program: newProgram(),
-      x: this.home.x, y: this.home.y, hull: HULL, maxHull: HULL, wear: 0,
+      name, base, mark, flagship, loadout: { ...loadout, name }, program: newProgram(),
+      x: this.home.x, y: this.home.y, at: null, hull: maxHull, maxHull, wear: 0,
       phase: "docked", from: null, to: null, start: 0, until: null,
       line: null, done: {}, hits: [], spotted: false, recalled: false, skipped: [], trips: 0, surveyed: 0,
     };
@@ -231,11 +264,68 @@ export class Fleet {
   }
 
   canRefit(ship) {
-    return ship.phase === "docked" || ship.phase === "repair";
+    return ["docked", "repair", "piloted"].includes(ship.phase);
   }
 
   isIdle(ship) {
     return ship.phase === "docked" || ship.phase === "waiting";
+  }
+
+  // --- The ship you fly ---
+
+  get pilot() {
+    return this.ships.find((s) => s.phase === "piloted") ?? null;
+  }
+
+  // No ship left to fly: the run is over.
+  get over() {
+    return this.ships.every((s) => s.phase === "lost");
+  }
+
+  // The nearest ship to wake up in when yours is destroyed, or null.
+  refuge(from) {
+    return this.ships.filter((s) => s.phase !== "lost" && s.phase !== "piloted").sort((a, b) => gap(this.position(a), from) - gap(this.position(b), from))[0] ?? null;
+  }
+
+  canJump(ship) {
+    return this.jumpAt === null && ship.phase !== "lost" && ship.phase !== "piloted";
+  }
+
+  refit(ship, loadout) {
+    const health = ship.hull / ship.maxHull;
+    if (loadout.name !== ship.name) Object.assign(ship, { name: loadout.name, base: loadout.name, mark: 1 });
+    ship.loadout = loadout;
+    ship.maxHull = maxHullOf(loadout);
+    ship.hull = Math.ceil(ship.maxHull * health); // refitting doesn't patch damage
+  }
+
+  // Moves you to another ship. The one you leave follows its own program from where it is, or
+  // stays put if it holds no shards. `dock`: it was near a station, so it docks there.
+  // After a loss there is no ship to leave, and no recharge to wait for.
+  jump(to, { dock = false } = {}) {
+    const from = this.pilot;
+    if (from ? !this.canJump(to) : to.phase === "lost") return false;
+    Object.assign(to, this.position(to, true), { at: null, line: null, done: {}, recalled: false });
+    this.settle(to, "piloted");
+    this.jumpAt = this.time + JUMP_RECHARGE;
+    if (!from) return true;
+    Object.assign(from, { line: null, done: {}, recalled: dock && !hasShards(from) });
+    if (dock) {
+      this.berth(from);
+      this.say(`You leave ${from.name} docked at ${this.placeName(from)}.`);
+    } else {
+      this.settle(from, "waiting");
+      if (hasShards(from)) this.next(from);
+      else this.say(`${from.name} has no shards of its own, so it stays where you left it, at ${this.placeName(from)}${from.until === null ? "" : ", exposed to the husks there"}.`);
+    }
+    this.advance(0);
+    return true;
+  }
+
+  // The ship you were flying was destroyed.
+  losePilot() {
+    const ship = this.pilot;
+    this.lose(ship, `${ship.name} was destroyed at ${this.placeName(ship)} with you aboard.`);
   }
 
   // Takes every shard back: the player started over.
@@ -317,6 +407,22 @@ export class Fleet {
 
   settle(ship, phase) {
     Object.assign(ship, { phase, until: null, to: null, from: null, hits: [], spotted: false });
+    if (phase === "waiting") ship.until = this.nextWatch(ship);
+  }
+
+  // When husks next get a chance at a ship that's sitting in their system, or null if it's safe.
+  nextWatch(ship) {
+    const star = this.starAt(ship);
+    return star && this.husksAt(star).length ? this.time + WATCH_TIME : null;
+  }
+
+  // Into a dock: repairs first, if it needs any.
+  berth(ship) {
+    const worn = ship.hull < ship.maxHull || ship.wear > 0;
+    this.settle(ship, "repair");
+    ship.at = null;
+    ship.start = this.time;
+    ship.until = this.time + (worn ? REPAIR_TIME : 0);
   }
 
   act(ship, line, act) {
@@ -343,14 +449,14 @@ export class Fleet {
 
   travel(ship, to) {
     const from = { x: ship.x, y: ship.y };
-    Object.assign(ship, { phase: "travel", from, to: { x: to.x, y: to.y }, start: this.time, until: this.time + Math.ceil(gap(from, to) * DAY), hits: [], spotted: false });
+    Object.assign(ship, { phase: "travel", at: null, from, to: { x: to.x, y: to.y }, start: this.time, until: this.time + Math.ceil(gap(from, to) * DAY), hits: [], spotted: false });
   }
 
   // --- Time ---
 
-  // When the next thing happens to any ship, or null.
+  // When the next thing happens to any ship, or your jump recharges, or null.
   nextEvent() {
-    let t = null;
+    let t = this.jumpAt;
     for (const s of this.ships) if (s.until !== null && (t === null || s.until < t)) t = s.until;
     return t;
   }
@@ -360,7 +466,12 @@ export class Fleet {
     const end = this.time + ticks;
     for (let t = this.nextEvent(); t !== null && t <= end; t = this.nextEvent()) {
       this.time = Math.max(this.time, t);
-      this.event(this.ships.find((s) => s.until === t));
+      const ship = this.ships.find((s) => s.until === t);
+      if (ship) this.event(ship);
+      else {
+        this.jumpAt = null;
+        this.say("Your jump has recharged. You can move to another ship.");
+      }
     }
     this.time = end;
   }
@@ -371,11 +482,7 @@ export class Fleet {
         Object.assign(ship, ship.to);
         const surveying = ORDERS[ship.line === "order" ? ship.program.order.act : ship.line === "else" ? ship.program.otherwise.act : ""];
         if (surveying) return this.startSurvey(ship);
-        const worn = ship.hull < ship.maxHull || ship.wear > 0;
-        this.settle(ship, "repair");
-        ship.start = this.time;
-        ship.until = this.time + (worn ? REPAIR_TIME : 0);
-        return;
+        return this.berth(ship);
       }
       case "repair": {
         ship.hull = ship.maxHull;
@@ -386,13 +493,15 @@ export class Fleet {
         return this.say(`${ship.name} is docked at ${this.star(ship)?.name ?? "home"}, repaired and waiting for orders.`, { needsYou: true });
       }
       case "survey": return this.surveyEvent(ship);
+      case "waiting": return this.watchEvent(ship);
       case "adrift":
         this.settle(ship, "waiting");
         return this.next(ship);
-      case "lost":
-        this.built++;
-        this.ships[this.ships.indexOf(ship)] = this.launchShip();
-        return this.say(`Your home port has built ${NAMES[this.built - 1] ?? "a new explorer"} to replace ${ship.name}. It has no shards yet.`, { needsYou: true });
+      case "lost": {
+        const built = this.launchShip({ ...ship, mark: ship.mark + 1 });
+        this.ships[this.ships.indexOf(ship)] = built;
+        return this.say(`Your home port has built ${built.name} to replace ${ship.name}. It has no shards yet.`, { needsYou: true });
+      }
     }
   }
 
@@ -410,6 +519,20 @@ export class Fleet {
     ship.until = ship.hits[0] ?? ship.end;
     const d = this.decide(ship, true);
     if (d) this.act(ship, d.line, d.act);
+  }
+
+  // A ship parked among husks is as easy to spot as one surveying.
+  watchEvent(ship) {
+    const star = this.starAt(ship);
+    ship.trips++;
+    const hits = this.husksAt(star).filter((id) => hash2(id, ship.trips, star.seed ^ 0x5b07) < SPOT_CHANCE).length;
+    ship.until = this.nextWatch(ship);
+    if (!hits) return;
+    if (this.hurt(ship, HIT * hits, "parked")) return;
+    ship.spotted = true;
+    const d = this.decide(ship, true);
+    if (d && d.act !== "hold") return this.act(ship, d.line, d.act);
+    this.say(`Husks are shooting at ${ship.name} while it sits at ${star.name}. Hull ${ship.hull} of ${ship.maxHull}.`, { needsYou: true });
   }
 
   surveyEvent(ship) {
@@ -442,21 +565,28 @@ export class Fleet {
     this.next(ship);
   }
 
-  // Returns true if that destroyed the ship.
+  // `damage` is a share of its full hull. Returns true if that destroyed the ship.
   hurt(ship, damage, cause) {
-    ship.hull = Math.max(0, ship.hull - damage);
+    ship.hull = Math.max(0, ship.hull - Math.round(ship.maxHull * damage));
     if (ship.hull > 0) return false;
-    const star = this.star(ship);
-    const shards = usedByProgram(ship.program);
-    const any = Object.values(shards).some(Boolean);
-    if (any) this.wrecks.push({ x: star.x, y: star.y, seed: star.seed, name: ship.name, shards });
     const { text, fix } = explainTripLoss(ship, cause);
-    this.say(`${ship.name} was lost at ${star.name}. ${text}${any ? " Its shards are in the wreck, near where you arrive in that system." : ""}`, { fix, lost: true, needsYou: true });
+    this.lose(ship, `${ship.name} was lost at ${this.placeName(ship)}. ${text}`, fix);
+    return true;
+  }
+
+  lose(ship, text, fix) {
+    const star = this.starAt(ship), { at } = ship;
+    if (hasShards(ship)) {
+      this.wrecks.push({ x: star.x, y: star.y, seed: star.seed, name: ship.name, shards: usedByProgram(ship.program), at });
+      text += at ? " Its shards are in the wreck." : " Its shards are in the wreck, near where you arrive in that system.";
+    }
+    this.say(text, { ...(fix && { fix }), lost: true, needsYou: true });
     this.settle(ship, "lost");
+    ship.at = null;
+    ship.hull = 0;
     ship.program = newProgram();
     ship.start = this.time;
     ship.until = this.time + REPLACE_TIME;
-    return true;
   }
 
   salvage(wreck) {
@@ -467,8 +597,14 @@ export class Fleet {
 // Why a ship was lost: which line kept it out there, and what would have helped.
 export function explainTripLoss(ship, cause) {
   const { rules } = ship.program;
-  const line = `"${tripLineText(ship.program, ship.line)}"`;
   const has = (when) => rules.some((r) => r.when === when && r.act === "dock");
+  if (cause === "parked") {
+    return {
+      text: "It sat in a system with husks, and nothing made it leave.",
+      fix: has("hull_low") ? "Clear the husks before you leave a ship there." : "Leave ships near a station, or give them: IF its hull is under 40% THEN dock for repairs.",
+    };
+  }
+  const line = `"${tripLineText(ship.program, ship.line)}"`;
   if (cause === "breakdown") {
     return {
       text: `${line} ran until the ship wore out, and husks found it broken down.`,

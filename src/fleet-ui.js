@@ -1,7 +1,7 @@
-// The fleet screen: what each self-flying ship is doing, its program, and the latest reports.
+// The fleet screen: what each ship is doing, its program, and the latest reports.
 // The ships themselves are in fleet.js.
-import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, MAX_WEAR, DAY } from "./fleet.js?v=20";
-import { el, select, bar } from "./mind-ui.js?v=20";
+import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, MAX_WEAR, DAY, usedByProgram } from "./fleet.js?v=21";
+import { el, select, bar } from "./mind-ui.js?v=21";
 
 const STORAGE_KEY = "space-roguelike:fleet";
 
@@ -27,10 +27,11 @@ const options = (table) => Object.entries(table).map(([id, o]) => [id, o.label])
 function status(fleet, ship) {
   const days = Math.max(1, Math.ceil((ship.until - fleet.time) / DAY));
   const left = `${days} day${days === 1 ? "" : "s"}`;
-  const name = (p) => fleet.star(p)?.name ?? "home";
+  const name = (p) => fleet.placeName(p);
   switch (ship.phase) {
+    case "piloted": return "you are aboard";
     case "docked": return `docked at ${name(ship)}`;
-    case "waiting": return `waiting for orders at ${name(ship)}`;
+    case "waiting": return `waiting at ${name(ship)}${ship.until === null ? "" : ", exposed to husks"}`;
     case "travel": return `flying to ${name(ship.to)}, ${left}`;
     case "survey": return `surveying ${name(ship)}`;
     case "repair": return `under repair at ${name(ship)}, ${left}`;
@@ -39,14 +40,16 @@ function status(fleet, ship) {
   }
 }
 
-// on: { sendOut(ship), recall(ship), edited(), wait(), closed() }
+// on: { jump(ship), sendOut(ship), recall(ship), edited(), wait(), closed() }
 export function createFleetScreen(root, on) {
   let fleet = null, spareNow = null;
 
   function shipCard(ship) {
     const p = ship.program, spare = spareNow();
     const refit = fleet.canRefit(ship), idle = fleet.isIdle(ship);
-    const lost = ship.phase === "lost";
+    const lost = ship.phase === "lost", piloted = ship.phase === "piloted";
+    const recharge = fleet.jumpAt === null ? 0 : Math.ceil((fleet.jumpAt - fleet.time) / DAY);
+    const shards = Object.values(usedByProgram(p)).some(Boolean);
     const edit = (fn) => (v) => { fn(v); on.edited(); };
     const pick = (table, line, key, label, can) => {
       const s = select(options(table), line[key], edit((v) => {
@@ -78,10 +81,12 @@ export function createFleetScreen(root, on) {
       pick(ELSE_ACTIONS, p.otherwise, "act", "Otherwise", refit), el("span.mind-tools", {}, remove(() => { p.otherwise = null; }))));
 
     const canRecall = ["travel", "survey", "waiting"].includes(ship.phase) && !ship.recalled;
-    return el("div.ship-card", {},
+    return el(`div.ship-card${piloted ? ".piloted" : ""}`, {},
       el("h3", {}, ship.name, el("span.ship-status", {}, ` ${status(fleet, ship)}`)),
       lost ? null : el("div.ship-bars", {}, bar("Hull", ship.hull, ship.maxHull, "hull"), bar("Wear", ship.wear, MAX_WEAR, "heat")),
+      piloted ? el("p", {}, "What it does when you jump to another ship:") : null,
       lost ? null : el("div.mind-rows", {}, ...rows),
+      piloted ? el("p.mind-lore", {}, `${shards ? "It starts on these as soon as you leave." : "With no shards here it won't follow its order. It sits where you leave it, and husks in that system can shoot at it."} Leave it near a station and it docks there first.`) : null,
       refit ? el("div.mind-add", {},
         el("button", { disabled: spare.if < 1, onclick: edit(() => { p.rules.push({ when: p.rules.some((r) => r.when === "hull_low") ? "wear_high" : "hull_low", act: "dock" }); }) }, `+ IF (${spare.if} spare)`),
         el("button", { disabled: spare.else < 1 || !!p.otherwise, onclick: edit(() => { p.otherwise = { act: "dock", loop: false }; }) }, `+ ELSE (${spare.else} spare)`),
@@ -89,6 +94,8 @@ export function createFleetScreen(root, on) {
       : lost ? null : el("p.mind-lore", {}, "Its shards can only be changed while it is docked."),
       refit && spare.if + spare.else + spare.loop < 1 ? el("p.mind-lore", {}, "No spare shards. Free some from your own ship's mind (T), or salvage husk wrecks.") : null,
       el("div.fight-buttons", {},
+        lost || piloted ? null : el("button.jump", { disabled: !fleet.canJump(ship), title: "Take the controls of this ship, wherever it is", onclick: () => on.jump(ship) },
+          recharge ? `Jump aboard (ready in ${recharge} day${recharge === 1 ? "" : "s"})` : "Jump aboard"),
         idle ? el("button.think", { onclick: () => on.sendOut(ship) }, "Send it out") : null,
         canRecall ? el("button", { onclick: () => on.recall(ship) }, "Recall to the nearest dock") : null));
   }
@@ -96,8 +103,8 @@ export function createFleetScreen(root, on) {
   function render() {
     root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Fleet" },
       el("h2", {}, `Fleet, day ${Math.floor(fleet.time / DAY)}`),
-      el("p", {}, "These ships fly themselves. IF lines are checked first, from the top. Then the order runs: once, or over and over with a LOOP. ELSE is for when nothing else applies."),
-      ...fleet.ships.map(shipCard),
+      el("p", {}, "You fly one ship and can jump to any other. The rest fly themselves. IF lines are checked first, from the top. Then the order runs: once, or over and over with a LOOP. ELSE is for when nothing else applies."),
+      ...[...fleet.ships].sort((a, b) => (b.phase === "piloted") - (a.phase === "piloted")).map(shipCard),
       el("div.fleet-news", {}, el("h3", {}, "Reports"),
         ...(fleet.news.length ? fleet.news.map((r) => el(`div${r.lost ? ".blame" : ""}`, {}, el("span.day", {}, `Day ${r.day} `), r.text, r.fix ? el("p", {}, `Try this: ${r.fix}`) : null))
           : [el("div.mind-empty", {}, "Nothing yet.")])),

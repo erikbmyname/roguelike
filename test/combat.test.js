@@ -98,13 +98,9 @@ test("a low hull rule that never gets its turn is reported", () => {
   assert.match(low.fix, /Move your low hull rule/);
 });
 
-test("rewinding a fight replays identically", () => {
-  const f = fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 });
-  play(f);
-  f.rewind();
-  assert.equal(f.units.all.size, 2);
-  const again = play(new Fight(f.units, f.hero));
-  assert.deepEqual(again.history, f.history);
+test("the same fight always plays out the same way", () => {
+  const once = () => play(fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 })).history;
+  assert.deepEqual(once(), once());
 });
 
 test("running far enough away ends the fight", () => {

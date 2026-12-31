@@ -6,7 +6,8 @@ Where the game is heading. The [README](README.md) covers what exists now.
 
 - **Outlawed minds.** Thinking machines were destroyed. IF, ELSE, LOOP and later constructs are
   shards of them that you find and fit to ships.
-- **You operate one ship. The rest fly themselves** on big orders and a few shards, all from one pool.
+- **You fly one ship at a time and can jump to any other** (Build 21). The rest fly themselves on big
+  orders and a few shards, all from one pool. The run ends when the last one is lost.
 - **Order of work:** explorer first (Build 20), then trade, then patrols.
 - **Planets will be played as a metroidvania, and they are where you find shards.** This is for a
   future build.

@@ -193,6 +193,11 @@ html, body {
 /* The fleet screen */
 .ship-card { border: 1px solid #3a4060; border-radius: 4px; padding: 8px 12px; margin: 10px 0; }
 .ship-card h3, .fleet-news h3 { margin: 0 0 6px; font-size: 14px; }
+.ship-card.piloted { border-color: #4fbf6a; }
+.fight-buttons .jump { background: #5a4ab0; }
+.fight-buttons button:disabled { opacity: 0.4; cursor: default; }
+.run-over { background: #1c2030; border-left: 3px solid #e8e2d0; padding: 8px 12px; margin-bottom: 10px; }
+.run-over p { margin: 6px 0 0; }
 .ship-status { font-weight: normal; opacity: 0.8; }
 .ship-bars { max-width: 360px; margin-bottom: 8px; }
 .mind-row.running { box-shadow: inset 3px 0 #4fbf6a; }
