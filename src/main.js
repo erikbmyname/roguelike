@@ -596,7 +596,8 @@ function waitForNews() {
   if (state.fight) return;
   const before = fleet.time;
   while (!fleet.reports.length && fleet.nextEvent() !== null) fleet.advance(Math.max(0, fleet.nextEvent() - fleet.time));
-  if (fleet.time - before >= DAY) repairHero();
+  // The same recovery as waiting a day at a time. 50 days is enough to mend everything.
+  for (let d = Math.min(50, Math.floor((fleet.time - before) / DAY)); d > 0; d--) mend();
   fleetChanged();
 }
 
