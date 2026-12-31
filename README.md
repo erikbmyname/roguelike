@@ -56,7 +56,7 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/combat.js` | Turn-based combat, the ship grid used to find targets, and the loss analysis |
 | `src/husks.js` | The enemy: where husks sleep, their minds, what they drop, their sprites |
 | `src/mind-ui.js` | Rule editor, fight panel, loss report, and saving shards and rules |
-| `src/fleet.js` | Ships that fly themselves: the clock, their orders and rules, surveys, wear and losses |
+| `src/fleet.js` | Your ships: jumping between them, the clock, their orders and rules, surveys, wear and losses |
 | `src/fleet-ui.js` | The fleet screen, and saving the fleet |
 | `src/build.js` | Build number shown in the HUD |
 
@@ -138,7 +138,7 @@ Press **F** (or the purple **Shipyard** button) to open the shipyard.
 - **Modules** are drawn onto the hull where they are mounted: engines (ion, fusion, plasma, each with its own exhaust colour), weapons (lasers, railguns, missile pods, turrets) and utility (shields, sensors, cargo).
 - The ship is drawn north-facing and rotated to all 8 facings. Movement and collision still use only the ship's centre tile.
 - **Cruise speed** (tiles per Shift-step) comes from total engine thrust divided by mass.
-- The loadout is saved in the browser (localStorage) and comes back on reload.
+- Each ship's loadout, hull and place on the star map are saved in the browser (localStorage) and come back on reload.
 
 Code: `src/ships.js` (hulls, modules, sprite composition, stats) and `src/shipyard.js` (the shipyard panel).
 
@@ -156,8 +156,8 @@ one kind of thinking. Husks (red dots on a system's minimap) are drones still ru
 - **Heat:** firing adds 3 and ships cool by 2 a turn. Each LOOP repeat adds 1 more than the last.
   At 10 the ship overheats: it loses its next turn, drops its shields and takes double damage.
 - You see each of a husk's rules once it has used it.
-- **After a loss** a report names the rule that cost the most hull. Trying again restarts the same
-  fight. Combat has no randomness, so a different result comes from what you changed.
+- **After a loss** a report names the rule that cost the most hull, and you wake up in another ship.
+  Husks you destroyed stay destroyed. Combat has no randomness.
 - Husks match your hull size and toughen as you destroy more (up to 60% more hull).
 
 Shards, rules and cleared husks are saved in the browser. Combat logic has no DOM code. Test it
@@ -168,8 +168,19 @@ needs a case in `perform` in `combat.js` and its verbs in `describeTurn` in `mai
 
 ## Ships that fly themselves
 
-You operate one ship. The others follow a program built from the same pool of shards. So far
-there's one, an explorer called Pathfinder. Press **G** for the fleet screen.
+You fly one ship. The others follow a program built from the same pool of shards. You start with
+your own ship and an explorer called Pathfinder. Press **G** for the fleet screen.
+
+- **Jump aboard** any ship from there to fly it, wherever it is. A jump takes 20 days to recharge,
+  and you can't jump out of a fight. You never arrive within a husk's reach.
+- **The ship you leave** starts on its own rules. With no shards it ignores its order and sits where
+  you left it. Left near a station, it docks and repairs first. You can edit its rules while aboard.
+- **Combat rules (T) travel with you** and work in whichever ship you're flying. Each ship has its own
+  modules, hull and wear, and the shipyard refits the one you're in.
+- **Parked ships are exposed:** if husks live in that system, each gets a 1 in 4 chance to hit it every
+  15 days. Docked ships and ships in open space are safe.
+- **If your ship is destroyed** it's gone, and you wake up in the nearest one left, with no recharge to
+  wait for. If there isn't one, the run ends and a new galaxy starts. Shards carry over.
 
 - **Orders are whole jobs**: survey the nearest unknown star, or survey toward the core. Flying,
   avoiding rocks and docking are free. Shards only buy judgment:
@@ -184,8 +195,8 @@ there's one, an explorer called Pathfinder. Press **G** for the fleet screen.
   husks. Entering one shows all its husks on the minimap.
 - **Danger:** each husk in a system has a 1 in 4 chance of hitting a surveying ship. At full wear it
   breaks down, and husks hit it for double. Docking repairs both.
-- **A lost ship** leaves its shards in a wreck near where you arrive in that system. A report names the
-  line that kept it out there and suggests a fix. Home port builds a replacement after 30 days.
+- **A lost ship** leaves its shards in a wreck in that system. A report names the line that kept it out
+  there and suggests a fix. Home port builds another of the same design after 30 days.
 
 In simulated runs from 60 galaxies, a LOOP alone surveyed about 4 stars and never survived. Adding
 IF low hull made that about 18. Adding IF high wear as well, none were lost in 1,500 days.

@@ -1,7 +1,7 @@
 // The shipyard: a panel over the game where you pick a hull and a module for every hardpoint,
-// with a live preview in all 8 facings and the ship's stats. The loadout is saved in the
-// browser (localStorage), so your ship is still there next visit.
-import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=20";
+// with a live preview in all 8 facings and the ship's stats. Each ship's loadout is saved with
+// the fleet. Your first ship's is also saved here, so you start the next galaxy in it.
+import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=21";
 
 const STORAGE_KEY = "space-roguelike:ship";
 
@@ -13,7 +13,7 @@ export function loadLoadout() {
   }
 }
 
-function saveLoadout(loadout) {
+export function saveLoadout(loadout) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(loadout));
   } catch {
@@ -131,7 +131,6 @@ export function createShipyard(root) {
   $(".yard-cancel").addEventListener("click", close);
   $(".yard-apply").addEventListener("click", () => {
     const final = validLoadout(working);
-    saveLoadout(final);
     close();
     onSave?.(final);
   });

@@ -1,11 +1,11 @@
 // Turn-based ship combat. Pure logic with no randomness and no DOM, so the same rules from
-// the same position always play out the same way: fixing a rule and retrying is a fair test.
+// the same position always play out the same way: a different result comes from what you changed.
 //
 // A unit is { side, x, y, hull, shield, heat, range, speed, weapons, program, ... }. Each turn
 // it takes one decision, from its program (see rules.js) or from the player. `Units` keeps
 // ships in a coarse grid so looking for a target only checks nearby cells, never every ship.
-import { decide, lineText, lineName, LOW } from "./rules.js?v=20";
-import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=20";
+import { decide, lineText, lineName, LOW } from "./rules.js?v=21";
+import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=21";
 
 export const MAX_HEAT = 10;
 export const COOLING = 2; // heat lost at the end of every turn
@@ -237,15 +237,11 @@ export function takeTurn(units, u, foe, decision) {
 
 // --- The player's fight ---------------------------------------------------------------
 
-const STATE_KEYS = ["x", "y", "hull", "shield", "heat", "overheated", "braced", "hit", "facing", "asleep"];
-const snapshot = (u) => ({ u, was: Object.fromEntries(STATE_KEYS.map((k) => [k, u[k]])) });
-
 export class Fight {
   constructor(units, hero) {
     this.units = units;
     this.hero = hero;
     this.foes = [];
-    this.start = [snapshot(hero)]; // to put everyone back for another try
     this.history = []; // one entry per player turn, for the loss report
     this.over = null; // "won", "lost" or "escaped"
     this.wake();
@@ -259,7 +255,6 @@ export class Fight {
     });
     for (const u of found) {
       this.foes.push(u);
-      if (!this.start.some((s) => s.u === u)) this.start.push(snapshot(u));
       u.asleep = false;
     }
     return found;
@@ -316,15 +311,6 @@ export class Fight {
       if (!this.foes.length) this.over = events.some((e) => e.foe.side === "husk" && e.foe.hull <= 0) ? "won" : "escaped";
     }
     return events;
-  }
-
-  // Puts every ship back where it was when the fight began, husks destroyed in it included.
-  rewind() {
-    for (const { u, was } of this.start) {
-      this.units.remove(u);
-      Object.assign(u, was);
-    }
-    for (const { u } of this.start) this.units.add(u);
   }
 }
 
