@@ -43,35 +43,48 @@ html, body {
   border: 2px solid #333;
   background: #000;
 }
-/* Map layers, under the minimap */
+/* The Map layers window. Starts under the minimap and can be dragged. */
 #layers {
   position: fixed;
-  top: 212px;
+  top: 216px;
   right: 8px;
+  z-index: 10;
   box-sizing: border-box;
-  width: 196px;
+  width: 224px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  background: rgba(10, 10, 16, 0.75);
-  border-radius: 4px;
-  font-size: 12px;
+  gap: 5px;
+  padding: 0 8px 8px;
+  background: #10121c;
+  border: 2px solid #3a4060;
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  font-size: 13px;
 }
 #layers[hidden] { display: none; }
-#layers button {
-  font: inherit;
-  text-align: left;
-  color: #e8e2d0;
+.layers-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -8px 2px;
+  padding: 3px 4px 3px 8px;
   background: #1c2030;
-  border: 1px solid #3a4060;
-  border-radius: 3px;
-  padding: 4px 8px;
-  cursor: pointer;
+  border-radius: 4px 4px 0 0;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
 }
-#layers button::before { content: "○ "; }
-#layers button[aria-pressed="true"] { color: #5affd0; border-color: #5affd0; }
-#layers button[aria-pressed="true"]::before { content: "● "; }
+#layers button { font: inherit; color: #e8e2d0; background: none; border: 0; border-radius: 3px; padding: 3px 8px; cursor: pointer; }
+#layers button[aria-pressed] { display: flex; align-items: center; gap: 8px; text-align: left; background: #1c2030; border: 1px solid #3a4060; padding: 5px 8px; }
+#layers button[aria-pressed="false"] { color: #8d8a80; }
+#layers button[aria-pressed="false"] .swatch { opacity: 0.25; }
+#layers button[aria-pressed="true"] { border-color: #7a86b8; }
+.swatch { width: 10px; height: 10px; }
+#layers .state { margin-left: auto; }
+#layers kbd { font: inherit; opacity: 0.6; }
+/* In the window's usual place while it's closed */
+#open-layers { position: fixed; top: 216px; right: 8px; font: inherit; font-size: 12px; color: #fff; background: #5a4ab0; border: 0; border-radius: 3px; padding: 2px 8px; cursor: pointer; }
+#open-layers[hidden] { display: none; }
 #actions {
   position: fixed;
   right: 8px;

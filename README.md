@@ -17,7 +17,7 @@ python3 -m http.server 8000
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
 Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
-`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `1` and `2` to show your ships and stations on the maps, `Shift+R` or the button for a new galaxy.
+`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `V` for the Map layers window, `1`, `2` and `3` to show or hide your ships, your stations and the stars, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
 The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy. Without one,
@@ -62,7 +62,7 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/stations.js` | Your stations: their programs, services and ship designs |
 | `src/station-ui.js` | The Stations tab of the fleet screen |
 | `src/program-ui.js` | The rule editor for self-flying ships and ship designs |
-| `src/layers.js` | Map layers: the list of things the maps can show, and the panel that switches them |
+| `src/layers.js` | Map layers: the list of things the maps can show, and the window that switches them |
 | `src/build.js` | Build number shown in the HUD |
 
 See [PERFORMANCE.md](PERFORMANCE.md) for how rendering and memory are kept cheap.
@@ -78,10 +78,12 @@ background stars.
 
 ### Map layers
 
-The panel under the minimap switches extra information on and off, on both the regional map and
-the star map. Everything starts off, and your choice is saved in the browser. **Your ships** (`1`)
-marks your other ships with their names and courses, and points at the ones beyond the edge of the
-screen with how far away they are. **Your stations** (`2`) does the same for stations. To add a layer, see the top of `src/layers.js`.
+The Map layers window (`V`, or the button under the minimap) switches what the regional map, the star map and the minimap show. Each
+layer goes on and off by itself, and your choices are saved in the browser, along with where you
+dragged the window. **Your ships** (`1`) marks your other ships with their names and courses, and
+points at the ones beyond the edge of the screen with how far away they are. **Your stations** (`2`)
+does the same for stations. **Stars** (`3`) starts on. Off, it takes the stars off the minimap and
+fades the map, so ships and stations stand out. To add a layer, see the top of `src/layers.js`.
 
 ### The star map is infinite
 

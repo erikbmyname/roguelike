@@ -1,20 +1,20 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=24";
-import { StarSystem } from "./system.js?v=24";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=24";
-import { paintBody } from "./bodies.js?v=24";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=24";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=24";
-import { hashString } from "./rng.js?v=24";
-import { BUILD } from "./build.js?v=24";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=24";
-import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=24";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=24";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=24";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=24";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=24";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=24";
-import { LAYERS, loadLayers, saveLayers, createLayerPanel } from "./layers.js?v=24";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=24";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=25";
+import { StarSystem } from "./system.js?v=25";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=25";
+import { paintBody } from "./bodies.js?v=25";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=25";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=25";
+import { hashString } from "./rng.js?v=25";
+import { BUILD } from "./build.js?v=25";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=25";
+import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=25";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=25";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=25";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=25";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=25";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=25";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=25";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=25";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -54,7 +54,7 @@ const fleetScreen = createFleetScreen(document.getElementById("fleet"), {
   wait: () => waitForNews(),
   closed: () => render(),
 });
-const layerPanel = createLayerPanel(document.getElementById("layers"), (id) => toggleLayer(id));
+const layerWindow = createLayerWindow(document.getElementById("layers"), { toggle: (id) => toggleLayer(id), changed: () => render() });
 const panelOpen = () => shipyard.isOpen || mindEditor.isOpen || lossReport.isOpen || fleetScreen.isOpen;
 
 const state = {
@@ -737,6 +737,7 @@ function drawKnownStars(camX, camY, cols, rows, tile, offX, offY) {
 function toggleLayer(id) {
   state.layers[id] = !state.layers[id];
   saveLayers(state.layers);
+  if (id === "stars" && !state.system) minimapBase = null; // stars are baked into it
   render();
 }
 
@@ -752,7 +753,7 @@ function shipsOnMap() {
     .map((ship) => ({ ship, ...here(fleet.position(ship)), to: ship.phase === "travel" ? here(ship.to) : null }));
 }
 
-const MAP_COVERS = ["hud", "minimap", "layers", "log", "actions", "help"].map((id) => document.getElementById(id));
+const MAP_COVERS = ["hud", "minimap", "layers", "open-layers", "log", "actions", "help"].map((id) => document.getElementById(id));
 // Does a box around (x, y) touch any of these panels?
 const covered = (covers, x, y, halfW, halfH) =>
   covers.some((c) => c.width && x + halfW > c.left && x - halfW < c.right && y + halfH > c.top && y - halfH < c.bottom);
@@ -1074,7 +1075,15 @@ function draw() {
   // Switching screens: drop the painted chunks of the screen we just left.
   if (lastDrawnMap && lastDrawnMap !== map) for (const chunk of lastDrawnMap.chunks.values()) chunk.canvas = chunk.twinkles = null;
   lastDrawnMap = map;
+  // Before the markers, which keep clear of the window.
+  layerWindow.update(state.layers, !state.system);
+  layersButton.hidden = !!state.system || layerWindow.isOpen;
   if (state.layer === "stars") drawKnownStars(camX, camY, cols, rows, tile, offX, offY);
+  // With the stars switched off they only fade, so you can still see what you're flying to.
+  if (!state.system && !state.layers.stars) {
+    ctx.fillStyle = "rgba(5, 6, 12, 0.7)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   arrows = [];
   if (!state.system && state.layers.stations) drawStationsLayer(camX, camY, tile, offX, offY);
   if (!state.system && state.layers.ships) drawShipsLayer(camX, camY, tile, offX, offY);
@@ -1131,7 +1140,6 @@ function draw() {
     `${others.slice(0, 3).map((s) => `${s.name}: ${fleetScreen.status(state.fleet, s)}`).join("   ")}${others.length > 3 ? `   and ${others.length - 3} more (G)` : ""}\n` +
     `${memory}   Build ${BUILD}`;
   updateButtons();
-  layerPanel.update(state.layers, !state.system);
   updateFightPanel();
   drawMinimapMarker();
 }
@@ -1288,6 +1296,8 @@ function drawMinimap() {
         put(px, py, MINIMAP_COLORS[id] ?? MINIMAP_COLORS[TERRAIN.SPACE.id]);
       }
     }
+    minimapBase = img;
+    if (!state.layers.stars) return;
     const { x0, y0 } = minimapView;
     for (let cy = Math.floor(y0 / STAR_CELL); cy <= Math.floor((y0 + MINIMAP_SPAN) / STAR_CELL); cy++) {
       for (let cx = Math.floor(x0 / STAR_CELL); cx <= Math.floor((x0 + MINIMAP_SPAN) / STAR_CELL); cx++) {
@@ -1347,6 +1357,11 @@ function drawMinimapMarker() {
     base.height = minimapBase.height;
     const bctx = base.getContext("2d");
     bctx.putImageData(minimapBase, 0, 0);
+    if (!state.system && !state.layers.stars) {
+      // Leave a faint galaxy or nebulas to find your way by.
+      bctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+      bctx.fillRect(0, 0, base.width, base.height);
+    }
     if (minimapView.ring) drawSystemMinimap(bctx, minimapView.x0, minimapView.y0, minimapView.step, minimapView.ring);
     minimapBase = base;
   }
@@ -1372,11 +1387,23 @@ function drawMinimapMarker() {
       mctx.fillRect(Math.floor((at.x - x0) / step) - 1, Math.floor((at.y - y0) / step) - 1, 3, 3);
     }
   } else {
-    const spot = (p) => mctx.fillRect(Math.floor((p.x + 0.5 - x0) / step) - 1, Math.floor((p.y + 0.5 - y0) / step) - 1, 3, 3);
-    mctx.fillStyle = STATION_COLOR;
-    if (state.layers.stations) state.fleet.stations.map(onOpenMap).forEach(spot);
-    mctx.fillStyle = EXPLORER_COLOR;
-    if (state.layers.ships) shipsOnMap().forEach(spot);
+    // Different sizes, so a ship docked at a station shows inside its square, and the white
+    // marker for the ship you fly shows inside both.
+    const box = (p, half) => [Math.floor((p.x + 0.5 - x0) / step) - half, Math.floor((p.y + 0.5 - y0) / step) - half, half * 2 + 1, half * 2 + 1];
+    if (state.layers.stations) for (const p of state.fleet.stations.map(onOpenMap)) {
+      mctx.fillStyle = "#000";
+      mctx.fillRect(...box(p, 6));
+      mctx.fillStyle = STATION_COLOR;
+      mctx.fillRect(...box(p, 5));
+      mctx.fillStyle = "#000";
+      mctx.fillRect(...box(p, 3));
+    }
+    if (state.layers.ships) for (const p of shipsOnMap()) {
+      mctx.fillStyle = "#000";
+      mctx.fillRect(...box(p, 4));
+      mctx.fillStyle = EXPLORER_COLOR;
+      mctx.fillRect(...box(p, 3));
+    }
   }
   const mx = Math.floor((player.x + 0.5 - x0) / step);
   const my = Math.floor((player.y + 0.5 - y0) / step);
@@ -1469,6 +1496,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "R") newWorld(randomSeed());
   else if (e.key === "f") openShipyard();
   else if (e.key === "t") openMind();
+  else if (e.key === "v") { if (!state.system) layerWindow.toggle(); }
   else if (e.key === "g") openFleet();
   else if (e.key === "." || e.code === "Numpad5") waitHere();
   else if (e.key === "Enter" || e.key === "e") { e.preventDefault(); currentAction()?.run(); }
@@ -1525,6 +1553,8 @@ function openShipyard() {
   });
 }
 document.getElementById("open-shipyard").addEventListener("click", openShipyard);
+const layersButton = document.getElementById("open-layers");
+layersButton.addEventListener("click", () => { layersButton.blur(); layerWindow.toggle(); });
 
 window.addEventListener("resize", resize);
 // Background stars twinkle: flip the animation frame a couple of times a second.

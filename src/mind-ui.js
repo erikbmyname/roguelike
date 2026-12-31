@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=24";
-import { distance, explainLoss } from "./combat.js?v=24";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=25";
+import { distance, explainLoss } from "./combat.js?v=25";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
