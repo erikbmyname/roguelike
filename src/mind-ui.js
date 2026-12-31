@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=19";
-import { distance, explainLoss } from "./combat.js?v=19";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=20";
+import { distance, explainLoss } from "./combat.js?v=20";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
@@ -27,7 +27,7 @@ export function saveProgress(p) {
 }
 
 // el("div.cls", { onclick }, ...children). Text goes in as text, never as HTML.
-function el(spec, props = {}, ...children) {
+export function el(spec, props = {}, ...children) {
   const [tag, ...classes] = spec.split(".");
   const node = document.createElement(tag);
   if (classes.length) node.className = classes.join(" ");
@@ -38,7 +38,7 @@ function el(spec, props = {}, ...children) {
   return node;
 }
 
-function select(options, value, onchange, label) {
+export function select(options, value, onchange, label) {
   const s = el("select", { ariaLabel: label }, ...options.map(([v, text]) => el("option", { value: v }, text)));
   s.value = value;
   s.addEventListener("change", () => onchange(s.value));
@@ -48,7 +48,7 @@ function select(options, value, onchange, label) {
 // --- The rule editor ------------------------------------------------------------------
 
 export function createMindEditor(root) {
-  let mind = null, onChange = null, onClose = null, note = null, confirming = false;
+  let mind = null, lent = {}, onChange = null, onClose = null, note = null, confirming = false;
 
   const changed = () => {
     onChange(mind);
@@ -58,7 +58,7 @@ export function createMindEditor(root) {
   // LOOP sits on a line, in front of its action: a button to add one, then how many repeats.
   function loopControl(line) {
     if (!line.loop) {
-      if (spareShards(mind).loop < 1) return null;
+      if (spareShards(mind, lent).loop < 1) return null;
       return el("button.add-loop", { title: "Repeat this action in one turn. Every repeat runs hotter.", onclick: () => addLoop(line) }, "+ LOOP");
     }
     return el("span.loop", {},
@@ -77,7 +77,7 @@ export function createMindEditor(root) {
   }, "Action");
 
   function render() {
-    const spare = spareShards(mind), used = usedShards(mind);
+    const spare = spareShards(mind, lent), used = usedShards(mind);
     const rows = mind.rules.map((r, i) => {
       const swap = (j) => () => {
         [mind.rules[i], mind.rules[j]] = [mind.rules[j], mind.rules[i]];
@@ -108,7 +108,7 @@ export function createMindEditor(root) {
       return el(`div.shard${have ? "" : ".missing"}`, {},
         el(`b.shard-${k}`, {}, s.word), ` ${s.name}`,
         el("div", {}, have ? s.gives : "Not found yet. Salvage husk wrecks."),
-        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use` : ""));
+        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use${lent[k] ? `, ${lent[k]} with your other ships` : ""}` : ""));
     });
 
     root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Ship's mind" },
@@ -128,6 +128,7 @@ export function createMindEditor(root) {
           if (!confirming) { confirming = true; return render(); }
           confirming = false;
           mind = startingMind();
+          lent = {}; // main.js takes the other ships' shards back too
           changed();
         } }, confirming ? "Lose every shard? Click to confirm" : "Start over with one IF"),
         el("button.yard-apply", { onclick: close }, "Done (Esc)"))));
@@ -140,8 +141,9 @@ export function createMindEditor(root) {
 
   return {
     // change(mind) runs after every edit; closed() when the panel shuts.
-    open(current, change, { message = null, closed = null } = {}) {
+    open(current, change, { message = null, closed = null, lent: away = {} } = {}) {
       mind = structuredClone(current);
+      lent = away;
       onChange = change;
       onClose = closed;
       note = message;
@@ -156,7 +158,7 @@ export function createMindEditor(root) {
 
 // --- The fight panel ------------------------------------------------------------------
 
-function bar(label, value, max, cls) {
+export function bar(label, value, max, cls) {
   const fill = el(`div.fill.${cls}`);
   fill.style.width = `${max ? Math.max(0, Math.min(100, (value / max) * 100)) : 0}%`;
   return el("div.bar", {}, el("span", {}, label), el("div.track", {}, fill), el("span.num", {}, max ? `${Math.round(value)}/${max}` : "none"));

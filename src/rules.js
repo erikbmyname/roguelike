@@ -51,9 +51,10 @@ export function usedShards(mind) {
   return { if: mind.rules.length, else: mind.otherwise ? 1 : 0, loop: lines.filter((l) => l.loop).length };
 }
 
-export function spareShards(mind) {
+// `lent`: shards of yours that other ships are using (see fleet.js).
+export function spareShards(mind, lent = {}) {
   const used = usedShards(mind);
-  return Object.fromEntries(Object.keys(SHARDS).map((k) => [k, mind.shards[k] - used[k]]));
+  return Object.fromEntries(Object.keys(SHARDS).map((k) => [k, mind.shards[k] - used[k] - (lent[k] ?? 0)]));
 }
 
 // Fix up a mind loaded from storage so it never uses unknown parts or shards you don't own.
