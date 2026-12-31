@@ -3,7 +3,7 @@
 //
 // To add one, add it to LAYERS, then draw it where state.layers.<id> is on: see
 // drawShipsLayer (the maps) and drawMinimapMarker (the minimap) in main.js.
-import { el } from "./mind-ui.js?v=27";
+import { el } from "./mind-ui.js?v=28";
 
 // `on`: whether it starts on. `color` is its mark in the window, the same as on the maps.
 export const LAYERS = [
