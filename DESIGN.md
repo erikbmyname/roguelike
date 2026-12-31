@@ -32,7 +32,6 @@ Where the game is heading. The [README](README.md) covers what exists now.
 
 The maps have switchable layers (`src/layers.js`), with your ships as the first. Ideas for later:
 
-- Stations you own, once stations can be owned.
 - Resources, once there are any.
 
 ## Next for self-flying ships
@@ -42,3 +41,12 @@ The maps have switchable layers (`src/layers.js`), with your ships as the first.
 - **More constructs:** AND/OR, a Memory shard, and a Persona shard that lets several ships share one
   set of rules.
 - **"Follow that ship"** as a free order, so one smart ship can lead others.
+
+## Next for stations
+
+Stations build ships and fetch shards from wrecks (Build 23). Both are entries in `SERVICES` in
+`stations.js`, so more can be added the same way:
+
+- **Build costs.** Ships only cost time and berths until there are resources.
+- **More services:** refitting docked ships to a newer design, calling in worn ships, trade.
+- **Claiming** a station is free. It could need the husks there cleared, or a payment.

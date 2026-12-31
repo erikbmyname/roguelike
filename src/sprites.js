@@ -1,8 +1,8 @@
 // Builds every 8x8 sprite at startup, in code. No image files are needed.
 // Space sprites are generated procedurally (with a few variants each so the map
 // doesn't look tiled); the ship is drawn from small pixel maps and rotated.
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=22";
-import { makeRng } from "./rng.js?v=22";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=23";
+import { makeRng } from "./rng.js?v=23";
 
 export const SPRITE_SIZE = 8;
 export const VARIANTS = 4;

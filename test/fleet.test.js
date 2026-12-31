@@ -18,7 +18,7 @@ function send(seed, program, opts) {
   fleet.sendOut(ship);
   return { fleet, ship };
 }
-const alive = (f, s) => f.ships[0] === s && s.phase !== "lost";
+const alive = (f, s) => f.ships.includes(s);
 function run(f, s, days = 1000) {
   while (f.time < days * DAY && alive(f, s) && !f.isIdle(s)) f.advance(DAY);
 }
@@ -73,9 +73,7 @@ test("a lost ship leaves its shards in a wreck, and a report says what to change
     assert.deepEqual(fleet.lent(), { if: 0, else: 0, loop: 1 });
     const report = fleet.news.find((r) => r.lost);
     assert.match(report.fix, /IF its (hull|wear)/);
-    fleet.advance(40 * DAY);
-    assert.equal(fleet.ships[0].name, "Pathfinder II");
-    assert.equal(fleet.ships[0].phase, "docked");
+    assert.match(report.text, /No station is set to replace it/);
     fleet.salvage(fleet.wrecks[0]);
     assert.equal(fleet.lent().loop, 0);
     return;
@@ -183,7 +181,6 @@ test("a ship left without shards sits there until husks destroy it", () => {
   assert.equal(own.phase, "waiting");
   fleet.advance(1000 * DAY);
   assert.ok(!fleet.ships.includes(own));
-  assert.equal(fleet.ships[1].name, "Wanderer II");
   assert.match(fleet.news.find((r) => r.lost).text, /nothing made it leave/);
 });
 
@@ -223,6 +220,7 @@ test("a save from before your own ship was in the fleet still loads", () => {
   const old = JSON.parse(JSON.stringify(send(11, {}).fleet));
   old.ships = old.ships.slice(0, 1).map(({ loadout, base, mark, flagship, at, ...s }) => ({ ...s, name: "Pathfinder II" }));
   delete old.jumpAt;
+  delete old.stations;
   const fleet = new Fleet(11, { saved: { ...old, built: 2 }, flagship: { ...defaultLoadout("cruiser"), name: "Big" } });
   assert.deepEqual(fleet.ships.map((s) => [s.name, s.mark, s.maxHull]), [["Pathfinder II", 2, 60], ["Big", 1, 240]]);
   assert.equal(fleet.pilot.name, "Big");
