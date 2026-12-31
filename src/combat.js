@@ -4,8 +4,8 @@
 // A unit is { side, x, y, hull, shield, heat, range, speed, weapons, program, ... }. Each turn
 // it takes one decision, from its program (see rules.js) or from the player. `Units` keeps
 // ships in a coarse grid so looking for a target only checks nearby cells, never every ship.
-import { decide, lineText, lineName, LOW } from "./rules.js?v=25";
-import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=25";
+import { decide, lineText, lineName, LOW } from "./rules.js?v=26";
+import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=26";
 
 export const MAX_HEAT = 10;
 export const COOLING = 2; // heat lost at the end of every turn

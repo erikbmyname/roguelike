@@ -192,7 +192,7 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
 - **Jump aboard** any ship from there to fly it, wherever it is. A jump takes 20 days to recharge,
   and you can't jump out of a fight. You never arrive within a husk's reach.
 - **The ship you leave** starts on its own rules. Without an IF, ELSE or LOOP it ignores its
-  order and sits where you left it. Left near a station, it docks and repairs first. You can edit its rules while aboard.
+  order and sits where you left it. Left near a station, it docks and repairs first.
 - **Combat rules (T) travel with you** and work in whichever ship you're flying. Each ship has its own
   modules, hull and wear, and the shipyard refits the one you're in.
 - **Parked ships are exposed:** if husks live in that system, each gets a 1 in 4 chance to hit it every
@@ -206,7 +206,7 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
   - **LOOP** repeats the order until something stops it, and wears the ship out twice as fast.
   - **IF** breaks off when its hull is low, its wear is high, a husk spots it, or a system is crowded.
   - **ELSE** is what it does when nothing above applies.
-- A ship's rules can only be changed while it is docked or you are aboard.
+- A ship's rules can only be changed while you are aboard it. The fleet screen lists the others' as text.
 - **Time** passes only when you move or wait: a tile inside a system is a tenth of a day, a tile on
   the star map is a day, and a sector on the regional map is 64 days.
 - **Surveyed stars** get a green ring on the star map, with a square for a station and a red dot for

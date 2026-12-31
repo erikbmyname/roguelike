@@ -1,11 +1,11 @@
 // The Stations tab of the fleet screen: what each station is doing, its program, and the ship
 // designs it stores. The stations themselves are in stations.js and fleet.js.
-import { DAY, usedByProgram } from "./fleet.js?v=25";
-import { roomFor } from "./rules.js?v=25";
-import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designOf } from "./stations.js?v=25";
-import { HULLS, shipStats } from "./ships.js?v=25";
-import { el, select, bar } from "./mind-ui.js?v=25";
-import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=25";
+import { DAY, usedByProgram } from "./fleet.js?v=26";
+import { roomFor } from "./rules.js?v=26";
+import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designOf } from "./stations.js?v=26";
+import { HULLS, shipStats } from "./ships.js?v=26";
+import { el, select, bar } from "./mind-ui.js?v=26";
+import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=26";
 
 const openDesigns = new Set(); // "station|design", the ones whose rules are showing
 
@@ -82,5 +82,5 @@ function designCard(station, d, pool, edit) {
         el("button", { title: uses ? "The station's program uses this design" : "Delete this design", disabled: uses > 0 || station.designs.length < 2, onclick: edit(() => { station.designs = station.designs.filter((o) => o !== d); }) }, "✕"))),
     open ? el("div.design-rules", {},
       el("p.mind-lore", {}, "Every new ship of this design gets these rules."),
-      programRows(d.program, { pool, refit: true, edit }), addLineButtons(d.program, { pool, edit })) : null);
+      programRows(d.program, { pool, edit }), addLineButtons(d.program, { pool, edit })) : null);
 }

@@ -10,7 +10,7 @@
 //
 // Everything is drawn north-facing first, then rotated: exact 90° turns for E, S and W, and
 // a nearest-neighbour 45° turn for the diagonals.
-import { SPRITE_SIZE } from "./sprites.js?v=25";
+import { SPRITE_SIZE } from "./sprites.js?v=26";
 
 // ---------------------------------------------------------------------------------------
 // Hulls. Shapes are a half-width per row from nose to tail (the hull is mirrored around its

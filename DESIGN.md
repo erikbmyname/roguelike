@@ -11,6 +11,8 @@ Where the game is heading. The [README](README.md) covers what exists now.
 - **Shards are one shared pool** (Build 24). Every ship and station can use all the shards you own at the
   same time, so they are never moved around, waited for or lost with a ship. How many you own is the
   limit on each program.
+- **You edit a ship's rules only while aboard it**, to keep the screen simple. For now: whether to allow
+  it from anywhere is undecided.
 - **Space comes first.** The planets below are on hold until the space game is solid.
 - **Order of work:** explorer first (Build 20), then trade, then patrols.
 - **Planets will be played as a metroidvania, and they are where you find shards.** On hold.
