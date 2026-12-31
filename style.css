@@ -244,6 +244,33 @@ html, body {
 .ship-bars { max-width: 360px; margin-bottom: 8px; }
 .mind-row.running { box-shadow: inset 3px 0 #4fbf6a; }
 .mind-row.running .mind-num { opacity: 1; }
+.ship-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.ship-row { background: #181b29; border-left: 3px solid #3a4060; border-radius: 4px; }
+.ship-row.piloted { border-left-color: #4fbf6a; }
+.ship-line { display: flex; align-items: center; gap: 6px; padding-right: 6px; }
+.ship-line .fight-buttons { flex-wrap: nowrap; margin: 0; }
+.ship-line .fight-buttons button { font-size: 13px; padding: 2px 8px; white-space: nowrap; }
+.ship-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font: inherit; color: inherit; background: none; border: 0; padding: 6px 8px; text-align: left; cursor: pointer; }
+.ship-toggle:hover { background: #22263a; }
+.ship-arrow { opacity: 0.6; }
+.ship-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ship-toggle .ship-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.meter { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.meter-label { opacity: 0.6; }
+.meter .track { flex: none; width: 48px; height: 6px; }
+.meter .fill { display: block; }
+.ship-details { padding: 4px 10px 10px; font-size: 13px; }
+.ship-details p { margin: 8px 0; }
+.ship-details .mind-row { background: #10121c; }
+.ship-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.ship-facts .fight-buttons { margin: 0 0 0 auto; }
+.ship-facts input { font: inherit; width: 24ch; max-width: 60vw; background: #1c2030; color: #e8e2d0; border: 1px solid #3a4060; padding: 3px 6px; }
+.fleet-news .more { font: inherit; color: #9fb4ff; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+@media (max-width: 640px) {
+  /* Too narrow for all of it: the name and buttons stay, the rest is in the details. */
+  .ship-toggle .meter, .ship-row:not(.piloted) .ship-toggle .ship-status { display: none; }
+}
+@media (min-width: 641px) { .narrow-only { display: none; } }
 .fleet-news { font-size: 13px; }
 .fleet-news > div { margin: 3px 0; }
 .fleet-news .day { opacity: 0.6; }

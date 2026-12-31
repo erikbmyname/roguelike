@@ -13,13 +13,13 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=26";
-import { StarSystem } from "./system.js?v=26";
-import { huskPosts } from "./husks.js?v=26";
-import { TERRAIN } from "./tiles.js?v=26";
-import { hash2 } from "./rng.js?v=26";
-import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=26";
-import { SERVICES, BERTHS, MAX_DESIGNS, planFor, replaces, newStation, validStation, designOf } from "./stations.js?v=26";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=27";
+import { StarSystem } from "./system.js?v=27";
+import { huskPosts } from "./husks.js?v=27";
+import { TERRAIN } from "./tiles.js?v=27";
+import { hash2 } from "./rng.js?v=27";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=27";
+import { SERVICES, BERTHS, MAX_DESIGNS, planFor, replaces, newStation, validStation, designOf } from "./stations.js?v=27";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.
@@ -39,6 +39,7 @@ const WATCH_TIME = 15 * DAY; // how often husks get a chance at a ship parked in
 export const JUMP_RECHARGE = 20 * DAY;
 const CROWD = 4;
 const ROMAN = ["II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+export const NAME_LENGTH = 24;
 const markName = (base, mark) => (mark > 1 ? `${base} ${ROMAN[mark - 2] ?? mark}` : base);
 
 // What the first explorer is built from. Armed, because you may wake up in it.
@@ -313,6 +314,13 @@ export class Fleet {
     ship.loadout = loadout;
     ship.maxHull = maxHullOf(loadout);
     ship.hull = Math.ceil(ship.maxHull * health); // refitting doesn't patch damage
+  }
+
+  // Names a ship. It keeps its design, so stations still count it and can still replace it.
+  // A blank name brings back the one it was built with.
+  rename(ship, text) {
+    ship.name = text.trim().slice(0, NAME_LENGTH).trim() || markName(ship.base, ship.mark);
+    ship.loadout.name = ship.name;
   }
 
   // Moves you to another ship. The one you leave follows its own program from where it is, or
