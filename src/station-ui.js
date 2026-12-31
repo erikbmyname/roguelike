@@ -1,11 +1,11 @@
 // The Stations tab of the fleet screen: what each station is doing, its program, and the ship
 // designs it stores. The stations themselves are in stations.js and fleet.js.
-import { DAY, usedByProgram } from "./fleet.js?v=24";
-import { roomFor } from "./rules.js?v=24";
-import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designOf } from "./stations.js?v=24";
-import { HULLS, shipStats } from "./ships.js?v=24";
-import { el, select, bar } from "./mind-ui.js?v=24";
-import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=24";
+import { DAY, usedByProgram } from "./fleet.js?v=25";
+import { roomFor } from "./rules.js?v=25";
+import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designOf } from "./stations.js?v=25";
+import { HULLS, shipStats } from "./ships.js?v=25";
+import { el, select, bar } from "./mind-ui.js?v=25";
+import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=25";
 
 const openDesigns = new Set(); // "station|design", the ones whose rules are showing
 
