@@ -1,6 +1,7 @@
 // The editor for a self-flying ship's program, used for ships and for the designs in stations.
-import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS } from "./fleet.js?v=23";
-import { el, select } from "./mind-ui.js?v=23";
+import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, usedByProgram } from "./fleet.js?v=24";
+import { SHARDS, limitOf, roomFor } from "./rules.js?v=24";
+import { el, select } from "./mind-ui.js?v=24";
 
 export const options = (table) => Object.entries(table).map(([id, o]) => [id, o.label]);
 
@@ -14,11 +15,12 @@ export function ruleTools(rules, i, edit) {
     removeButton(edit(() => { rules.splice(i, 1); })));
 }
 
-export const removeButton = (onclick, title = "Remove, and get the shard back") => el("button", { title, onclick }, "✕");
+export const removeButton = (onclick) => el("button", { title: "Remove", onclick }, "✕");
 
-// p: the program. spare: shards left to add. refit: may shards move? canOrder: may the order
-// change? running: the line being followed, if any.
-export function programRows(p, { spare, refit, canOrder = refit, running = null, edit }) {
+// p: the program. pool: the shards you own. refit: may its lines change? canOrder: may the
+// order change? running: the line being followed, if any.
+export function programRows(p, { pool, refit, canOrder = refit, running = null, edit }) {
+  const room = roomFor(pool, usedByProgram(p));
   const cls = (line) => (running === line ? ".running" : "");
   const pick = (table, line, key, label, can) => {
     const s = select(options(table), line[key], edit((v) => {
@@ -30,7 +32,7 @@ export function programRows(p, { spare, refit, canOrder = refit, running = null,
   };
   const loop = (line) =>
     line.loop ? el("span.loop", {}, el("b.shard-loop", {}, "LOOP"), refit ? removeButton(edit(() => { line.loop = false; })) : null)
-    : refit && spare.loop > 0 && ORDERS[line.act] ? el("button.add-loop", { title: "Keep doing this job until something stops it. Wears the ship out faster.", onclick: edit(() => { line.loop = true; }) }, "+ LOOP")
+    : refit && room.loop > 0 && ORDERS[line.act] ? el("button.add-loop", { title: "Keep doing this job until something stops it. Wears the ship out faster.", onclick: edit(() => { line.loop = true; }) }, "+ LOOP")
     : null;
   const rows = p.rules.map((r, i) => el(`div.mind-row${cls(i)}`, {},
     el("span.mind-num", {}, String(i + 1)), el("b.shard-if", {}, "IF"),
@@ -42,11 +44,14 @@ export function programRows(p, { spare, refit, canOrder = refit, running = null,
   return el("div.mind-rows", {}, ...rows);
 }
 
-// The buttons that add a line. Without `count` the numbers of spare shards are left out.
-export function addLineButtons(p, { spare, edit, count = true }) {
-  const text = (word, k) => `+ ${word}${count ? ` (${spare[k]} spare)` : ""}`;
+// The text on a button that adds an IF, ELSE or LOOP. `room` is how many more fit.
+export const addText = (k, pool, room) => `+ ${SHARDS[k].word} (${pool[k] ? `${limitOf(pool, k) - room[k]} of ${limitOf(pool, k)} used` : "not found yet"})`;
+
+// The buttons that add a line.
+export function addLineButtons(p, { pool, edit }) {
+  const room = roomFor(pool, usedByProgram(p));
   return el("div.mind-add", {},
-    el("button", { disabled: spare.if < 1, onclick: edit(() => { p.rules.push({ when: p.rules.some((r) => r.when === "hull_low") ? "wear_high" : "hull_low", act: "dock" }); }) }, text("IF", "if")),
-    el("button", { disabled: spare.else < 1 || !!p.otherwise, onclick: edit(() => { p.otherwise = { act: "dock", loop: false }; }) }, text("ELSE", "else")),
-    el("button", { disabled: spare.loop < 1 || p.order.loop, onclick: edit(() => { p.order.loop = true; }) }, text("LOOP", "loop")));
+    el("button", { disabled: room.if < 1, onclick: edit(() => { p.rules.push({ when: p.rules.some((r) => r.when === "hull_low") ? "wear_high" : "hull_low", act: "dock" }); }) }, addText("if", pool, room)),
+    p.otherwise ? null : el("button", { disabled: room.else < 1, onclick: edit(() => { p.otherwise = { act: "dock", loop: false }; }) }, addText("else", pool, room)),
+    p.order.loop ? null : el("button", { disabled: room.loop < 1, onclick: edit(() => { p.order.loop = true; }) }, addText("loop", pool, room)));
 }

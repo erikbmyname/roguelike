@@ -7,12 +7,13 @@ import { defaultLoadout } from "../src/ships.js";
 
 const RICH = { if: 9, else: 9, loop: 9 };
 const below = (n, act = "build") => ({ when: "below", n, design: "Pathfinder", act });
+const IF = { when: "hull_low", act: "dock" };
 const json = (o) => JSON.parse(JSON.stringify(o));
 const paths = (f) => f.ships.filter((s) => s.base === "Pathfinder");
 
 // A new game whose home port runs `program`. `ship` is the program in its Pathfinder design.
 function start({ seed = 5, program = {}, ship = {}, pool = RICH } = {}) {
-  const fleet = new Fleet(seed, { spare: pool }), [station] = fleet.stations;
+  const fleet = new Fleet(seed, { pool }), [station] = fleet.stations;
   Object.assign(station.program, program);
   station.designs[0].program = { ...newProgram(), ...ship };
   return { fleet, station };
@@ -79,57 +80,70 @@ test("LOOP fills the berths and stops, and a second station adds more", () => {
   assert.equal(fleet.ships.length, 2 * BERTHS);
 });
 
-test("a new ship takes its design's shards, or waits for them in dock", () => {
-  const pool = { if: 1, else: 0, loop: 0 };
-  const { fleet, station } = start({ ship: { order: { act: "survey", loop: true } }, pool });
-  station.armed = true;
+test("new ships run their design's rules at once, however many ships already use them", () => {
+  const { fleet, station } = start({ ship: { order: { act: "survey", loop: true } }, pool: { if: 0, else: 0, loop: 1 } });
+  fleet.ships[0].program.order.loop = true;
+  station.program.order.loop = true;
   fleet.advance(40 * DAY);
-  const built = paths(fleet)[1];
-  assert.equal(built.phase, "docked");
-  assert.deepEqual(fleet.missing(built.wants), { loop: 1 });
-  assert.equal(fleet.lent().loop, 0);
-  pool.loop = 1; // you salvage one
-  fleet.advance(DAY);
-  assert.equal(built.wants, null);
-  assert.equal(built.phase, "travel");
-  assert.equal(fleet.lent().loop, 1);
+  const built = paths(fleet).find((s) => s.mark === 2);
+  assert.ok(built.program.order.loop);
+  assert.ok(["travel", "survey"].includes(built.phase));
 });
 
-test("a tug brings back the shards from a wreck", () => {
-  const { fleet, station } = start({ program: { rules: [{ when: "wreck", n: 1, design: "Pathfinder", act: "recover" }] } });
-  const [ship] = fleet.ships;
-  ship.program.order.loop = true;
-  kill(fleet, ship);
-  assert.equal(fleet.lent().loop, 1);
-  fleet.advance(1);
-  assert.equal(station.job.act, "recover");
-  fleet.advance(10 * DAY);
-  assert.equal(fleet.wrecks.length, 0);
-  assert.equal(fleet.lent().loop, 0);
+test("a save shares one pool: each program can use all of it, and none more", () => {
+  const { fleet, station } = start({ program: { rules: [below(2)] }, ship: { rules: [IF, IF] } });
+  for (const s of fleet.ships) s.program.rules = [IF, IF];
+  station.program.rules.push(below(1), below(1));
+  const back = new Fleet(5, { saved: json(fleet), pool: { if: 2, else: 0, loop: 0 } });
+  for (const s of [...back.ships, back.stations[0], back.stations[0].designs[0]]) assert.equal(usedByProgram(s.program).if, 2);
+});
+
+test("a Build 23 save loses its tugs and wrecks, and ships waiting for shards set out", () => {
+  const { fleet } = start();
+  const old = json(fleet), [home] = old.stations;
+  const tug = { act: "recover", design: "Pathfinder" };
+  old.wrecks = [{ x: 0, y: 0, seed: 1, name: "Pathfinder", shards: { if: 1, else: 0, loop: 0 } }];
+  home.program = { rules: [{ when: "wreck", n: 1, ...tug }, { when: "short", n: 1, design: "Pathfinder", act: "build" }, below(1)], order: { ...tug, loop: true }, otherwise: tug };
+  home.armed = true;
+  home.job = { act: "recover", line: 0, wreck: { x: 0, y: 0, name: "Pathfinder" }, start: 0, until: 50 };
+  old.ships[0].wants = { ...newProgram(), order: { act: "survey", loop: true } };
+  const back = new Fleet(5, { saved: old, pool: RICH }), [station] = back.stations;
+  assert.deepEqual(station.program, { rules: [below(1)], order: { act: "build", design: "Pathfinder", loop: false }, otherwise: null });
+  assert.equal(station.job, null);
+  assert.equal(station.armed, false);
+  assert.equal(back.ships[0].phase, "travel");
+  assert.ok(back.ships[0].program.order.loop);
+  assert.ok(!("wants" in back.ships[0]) && !("wrecks" in json(back)));
+  back.advance(300 * DAY);
+});
+
+test("starting over empties every program, stored designs included", () => {
+  const { fleet, station } = start({ program: { rules: [below(2)] }, ship: { rules: [IF] } });
+  fleet.ships[0].program.rules = [IF];
+  fleet.advance(DAY);
+  assert.ok(station.job);
+  fleet.strip();
+  for (const p of [fleet.ships[0].program, station.program, station.designs[0].program, station.job.design.program]) assert.equal(p.rules.length, 0);
 });
 
 test("rules are checked from the top", () => {
-  const recover = { when: "wreck", n: 1, design: "Pathfinder", act: "recover" };
-  for (const rules of [[recover, below(3)], [below(3), recover]]) {
+  const other = { ...below(3), design: "Wanderer" };
+  for (const rules of [[other, below(3)], [below(3), other]]) {
     const { fleet, station } = start({ program: { rules } });
-    fleet.ships[0].program.order.loop = true;
-    kill(fleet, fleet.ships[0]);
-    assert.equal(planFor(fleet, station).act, rules[0].act);
+    assert.equal(planFor(fleet, station).design, rules[0].design);
   }
 });
 
-test("IF and a tug keep a careless fleet alive with a fixed number of shards", () => {
+test("one IF keeps a careless fleet alive", () => {
   for (const seed of [5, 7, 11, 13, 17]) {
-    const pool = { if: 2, else: 0, loop: 1 };
+    const pool = { if: 1, else: 0, loop: 1 };
     const { fleet } = start({
       seed, pool, ship: { order: { act: "survey", loop: true } },
-      program: { rules: [{ when: "wreck", n: 1, design: "Pathfinder", act: "recover" }, below(1)] },
+      program: { rules: [below(1)] },
     });
     kill(fleet, fleet.ships[0]);
     for (let d = 0; d < 1500; d++) {
       fleet.advance(DAY);
-      const lent = fleet.lent();
-      for (const k in pool) assert.ok(lent[k] <= pool[k], `${k} overdrawn`);
       assert.ok(fleet.berthsUsed() <= fleet.berths());
     }
     assert.ok(fleet.marks.Pathfinder > 3, `seed ${seed} only built ${fleet.marks.Pathfinder}`);
@@ -137,14 +151,14 @@ test("IF and a tug keep a careless fleet alive with a fixed number of shards", (
 });
 
 test("time in one go or in steps gives the same result, also through a save", () => {
-  const make = () => start({ ship: { order: { act: "survey", loop: true } }, program: { rules: [below(2)], otherwise: { act: "recover", design: "Pathfinder" } } }).fleet;
+  const make = () => start({ ship: { order: { act: "survey", loop: true } }, program: { rules: [below(2)], otherwise: { act: "build", design: "Wanderer" } } }).fleet;
   const a = make(), b = make();
   a.advance(800 * DAY);
   for (let i = 0; i < 8000; i++) b.advance(1);
   assert.deepEqual(json(a), json(b));
   const c = make();
   c.advance(333 * DAY);
-  const back = new Fleet(5, { saved: json(c), spare: RICH });
+  const back = new Fleet(5, { saved: json(c), pool: RICH });
   assert.deepEqual(json(back), json(c));
   back.advance(467 * DAY);
   assert.deepEqual(json(back), json(a));
@@ -152,7 +166,7 @@ test("time in one go or in steps gives the same result, also through a save", ()
 
 test("a saved station can't use shards you don't own", () => {
   const { fleet } = start({ program: { rules: [below(2), below(1)] } });
-  const poor = new Fleet(5, { saved: json(fleet), spare: { if: 1, else: 0, loop: 0 } });
+  const poor = new Fleet(5, { saved: json(fleet), pool: { if: 1, else: 0, loop: 0 } });
   assert.deepEqual(usedByProgram(poor.stations[0].program), { if: 1, else: 0, loop: 0 });
 });
 

@@ -3,8 +3,11 @@
 // A mind is a program plus the shards you own:
 //   { shards: { if, else, loop }, rules: [{ when, act, loop }], otherwise: { act, loop } | null }
 // Rules are checked top to bottom and the first one whose condition holds decides the turn.
-// `otherwise` is the ELSE line, used when no rule matches. Every IF line uses one IF shard,
-// the ELSE line one ELSE shard, and every line with `loop` > 0 one LOOP shard.
+// `otherwise` is the ELSE line, used when no rule matches.
+//
+// Shards are one pool that everything you own shares, and using one never ties it up. The pool
+// is a limit on each program by itself: with 3 IF shards, your own mind, every other ship and
+// every station can have up to 3 IFs each. Every line with `loop` > 0 counts as one LOOP.
 //
 // Pure logic, no DOM: enemies use the same rules, and tests run it in Node.
 
@@ -51,11 +54,9 @@ export function usedShards(mind) {
   return { if: mind.rules.length, else: mind.otherwise ? 1 : 0, loop: lines.filter((l) => l.loop).length };
 }
 
-// `lent`: shards of yours that other ships are using (see fleet.js).
-export function spareShards(mind, lent = {}) {
-  const used = usedShards(mind);
-  return Object.fromEntries(Object.keys(SHARDS).map((k) => [k, mind.shards[k] - used[k] - (lent[k] ?? 0)]));
-}
+// How many more of each a program that already uses `used` can take.
+export const limitOf = (pool, k) => (k === "else" ? Math.min(1, pool[k]) : pool[k]); // a program has one ELSE line
+export const roomFor = (pool, used) => Object.fromEntries(Object.keys(SHARDS).map((k) => [k, limitOf(pool, k) - used[k]]));
 
 // Fix up a mind loaded from storage so it never uses unknown parts or shards you don't own.
 export function validMind(m) {

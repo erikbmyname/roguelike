@@ -65,17 +65,14 @@ test("each shard makes an explorer last longer", () => {
   assert.ok(two.lost < one.lost && two.surveyed > one.surveyed);
 });
 
-test("a lost ship leaves its shards in a wreck, and a report says what to change", () => {
+test("a report on a lost ship says what to change", () => {
   for (const seed of seeds) {
     const { fleet, ship } = send(seed, { order: order(true) });
     run(fleet, ship);
     if (alive(fleet, ship)) continue;
-    assert.deepEqual(fleet.lent(), { if: 0, else: 0, loop: 1 });
     const report = fleet.news.find((r) => r.lost);
     assert.match(report.fix, /IF its (hull|wear)/);
     assert.match(report.text, /No station is set to replace it/);
-    fleet.salvage(fleet.wrecks[0]);
-    assert.equal(fleet.lent().loop, 0);
     return;
   }
   assert.fail("no ship was lost");
@@ -118,12 +115,12 @@ test("a fleet survives saving, but not with shards you don't own", () => {
   const { fleet } = send(11, { rules: [IF("hull_low", "dock"), IF("wear_high", "dock")], order: order(true) });
   fleet.advance(120 * DAY);
   const saved = JSON.parse(JSON.stringify(fleet));
-  const back = new Fleet(11, { saved, spare: RICH });
+  const back = new Fleet(11, { saved, pool: RICH });
   assert.deepEqual(JSON.parse(JSON.stringify(back)), saved);
   back.advance(300 * DAY);
   fleet.advance(300 * DAY);
   assert.deepEqual(back.toJSON(), fleet.toJSON());
-  const poor = new Fleet(11, { saved, spare: { if: 1, else: 0, loop: 0 } });
+  const poor = new Fleet(11, { saved, pool: { if: 1, else: 0, loop: 0 } });
   assert.deepEqual(usedByProgram(poor.ships[0].program), { if: 1, else: 0, loop: 0 });
   assert.equal(new Fleet(12, { saved }).time, 0); // another galaxy starts over
 });
@@ -208,7 +205,6 @@ test("losing the ship you fly leaves you the others, and losing them all ends th
   fleet.losePilot();
   assert.equal(fleet.pilot, null);
   assert.equal(fleet.over, false);
-  assert.deepEqual(fleet.wrecks[0].at, { x: 3, y: 4 });
   assert.equal(fleet.refuge(own), own);
   assert.ok(fleet.jump(own)); // no recharge after a loss
   fleet.losePilot();

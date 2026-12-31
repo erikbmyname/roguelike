@@ -1,8 +1,8 @@
 // Husks: the one enemy so far. Drones left over from the machine minds, asleep near planets
 // until a ship comes close. This file places them in a solar system, decides which mind each
 // one runs and which shard it leaves behind, and draws them.
-import { makeRng } from "./rng.js?v=23";
-import { TERRAIN } from "./tiles.js?v=23";
+import { makeRng } from "./rng.js?v=24";
+import { TERRAIN } from "./tiles.js?v=24";
 
 // Where a system's husks sleep: [{ id, x, y }]. Seeded, so it's the same every visit. The
 // first is always a short flight in from where you arrive.
@@ -41,8 +41,8 @@ export function huskMind(found, seed) {
 
 // The shard a destroyed husk leaves: always one that its own mind was running on.
 export function shardFrom(mind, found, seed) {
-  // Your other ships want an ELSE too, so it keeps turning up now and then.
-  if (mind === "doubting") return found.else && makeRng(seed ^ 0x51)() < 0.7 ? "if" : "else";
+  // One ELSE is all you ever need: every program can use it, and none has room for two.
+  if (mind === "doubting") return found.else ? "if" : "else";
   if (!found.loop) return "loop";
   return makeRng(seed ^ 0x51)() < 0.6 ? "if" : "loop";
 }

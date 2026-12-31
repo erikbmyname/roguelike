@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=23";
-import { distance, explainLoss } from "./combat.js?v=23";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=24";
+import { distance, explainLoss } from "./combat.js?v=24";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
@@ -48,7 +48,7 @@ export function select(options, value, onchange, label) {
 // --- The rule editor ------------------------------------------------------------------
 
 export function createMindEditor(root) {
-  let mind = null, lent = {}, onChange = null, onClose = null, note = null, confirming = false;
+  let mind = null, onChange = null, onClose = null, note = null, confirming = false;
 
   const changed = () => {
     onChange(mind);
@@ -58,12 +58,12 @@ export function createMindEditor(root) {
   // LOOP sits on a line, in front of its action: a button to add one, then how many repeats.
   function loopControl(line) {
     if (!line.loop) {
-      if (spareShards(mind, lent).loop < 1) return null;
+      if (roomFor(mind.shards, usedShards(mind)).loop < 1) return null;
       return el("button.add-loop", { title: "Repeat this action in one turn. Every repeat runs hotter.", onclick: () => addLoop(line) }, "+ LOOP");
     }
     return el("span.loop", {},
       select(LOOP_COUNTS.map((n) => [String(n), `LOOP x${n}`]), String(line.loop), (v) => { line.loop = Number(v); changed(); }, "Repeat"),
-      el("button", { title: "Remove the LOOP, and get the shard back", onclick: () => { line.loop = 0; changed(); } }, "✕"));
+      el("button", { title: "Remove the LOOP", onclick: () => { line.loop = 0; changed(); } }, "✕"));
   }
 
   function addLoop(line) {
@@ -77,7 +77,7 @@ export function createMindEditor(root) {
   }, "Action");
 
   function render() {
-    const spare = spareShards(mind, lent), used = usedShards(mind);
+    const used = usedShards(mind), room = roomFor(mind.shards, used);
     const rows = mind.rules.map((r, i) => {
       const swap = (j) => () => {
         [mind.rules[i], mind.rules[j]] = [mind.rules[j], mind.rules[i]];
@@ -91,7 +91,7 @@ export function createMindEditor(root) {
         el("span.mind-tools", {},
           el("button", { title: "Move up", disabled: i === 0, onclick: swap(i - 1) }, "▲"),
           el("button", { title: "Move down", disabled: i === mind.rules.length - 1, onclick: swap(i + 1) }, "▼"),
-          el("button", { title: "Remove, and get the shard back", onclick: () => {
+          el("button", { title: "Remove", onclick: () => {
             mind.rules.splice(i, 1);
             if (!mind.rules.length) mind.otherwise = null;
             changed();
@@ -99,8 +99,9 @@ export function createMindEditor(root) {
     });
     if (mind.otherwise) rows.push(el("div.mind-row", {},
       el("span.mind-num", {}, ""), el("b.shard-else", {}, "ELSE"), loopControl(mind.otherwise), actionSelect(mind.otherwise),
-      el("span.mind-tools", {}, el("button", { title: "Remove, and get the shard back", onclick: () => { mind.otherwise = null; changed(); } }, "✕"))));
+      el("span.mind-tools", {}, el("button", { title: "Remove", onclick: () => { mind.otherwise = null; changed(); } }, "✕"))));
 
+    const addText = (k) => `+ ${SHARDS[k].word} (${used[k]} of ${limitOf(mind.shards, k)} used)`;
     const free = [...mind.rules, mind.otherwise].filter((l) => l && !l.loop);
     const unlooped = free.find((l) => l.act === "fire") ?? free[0];
     const shards = Object.entries(SHARDS).map(([k, s]) => {
@@ -108,27 +109,26 @@ export function createMindEditor(root) {
       return el(`div.shard${have ? "" : ".missing"}`, {},
         el(`b.shard-${k}`, {}, s.word), ` ${s.name}`,
         el("div", {}, have ? s.gives : "Not found yet. Salvage husk wrecks."),
-        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use${lent[k] ? `, ${lent[k]} with your ships and stations` : ""}` : ""));
+        el("div.shard-count", {}, have ? k === "else" ? "You own it. Every ship and station can use one." : `You own ${have}. Every ship and station can use up to ${have}.` : ""));
     });
 
     root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Ship's mind" },
       el("h2", {}, "Ship's mind"),
       note ? el("div.mind-note", {}, note) : null,
-      el("p.mind-lore", {}, "Thinking machines are outlawed, and every working one was destroyed. These shards are what's left. Each still knows how to do one kind of thinking."),
+      el("p.mind-lore", {}, "Thinking machines are outlawed, and every working one was destroyed. These shards are what's left. Each still knows how to do one kind of thinking, and all your ships and stations share them."),
       el("div.shards", {}, ...shards),
       el("p", {}, "Checked from the top each turn. The first line that applies is what your ship does."),
       el("div.mind-rows", {}, ...(rows.length ? rows : [el("div.mind-empty", {}, "No rules. You fly every turn by hand.")])),
       el("div.mind-add", {},
-        el("button", { disabled: spare.if < 1, onclick: () => { mind.rules.push({ when: "in_range", act: "fire", loop: 0 }); changed(); } }, `+ IF (${spare.if} spare)`),
-        mind.shards.else ? el("button", { disabled: !!mind.otherwise || !mind.rules.length, onclick: () => { mind.otherwise = { act: "approach", loop: 0 }; changed(); } }, `+ ELSE (${spare.else} spare)`) : null,
+        el("button", { disabled: room.if < 1, onclick: () => { mind.rules.push({ when: "in_range", act: "fire", loop: 0 }); changed(); } }, addText("if")),
+        mind.shards.else ? el("button", { disabled: !!mind.otherwise || !mind.rules.length, onclick: () => { mind.otherwise = { act: "approach", loop: 0 }; changed(); } }, addText("else")) : null,
         // Goes on the first line that fires, or else the first line without one.
-        mind.shards.loop ? el("button", { disabled: spare.loop < 1 || !unlooped, title: "Adds a LOOP to a line. You can also add one on the line itself.", onclick: () => addLoop(unlooped) }, `+ LOOP (${spare.loop} spare)`) : null),
+        mind.shards.loop ? el("button", { disabled: room.loop < 1 || !unlooped, title: "Adds a LOOP to a line. You can also add one on the line itself.", onclick: () => addLoop(unlooped) }, addText("loop")) : null),
       el("div.yard-buttons", {},
         el("button", { onclick: () => {
           if (!confirming) { confirming = true; return render(); }
           confirming = false;
           mind = startingMind();
-          lent = {}; // main.js takes the other ships' shards back too
           changed();
         } }, confirming ? "Lose every shard? Click to confirm" : "Start over with one IF"),
         el("button.yard-apply", { onclick: close }, "Done (Esc)"))));
@@ -141,9 +141,8 @@ export function createMindEditor(root) {
 
   return {
     // change(mind) runs after every edit; closed() when the panel shuts.
-    open(current, change, { message = null, closed = null, lent: away = {} } = {}) {
+    open(current, change, { message = null, closed = null } = {}) {
       mind = structuredClone(current);
-      lent = away;
       onChange = change;
       onClose = closed;
       note = message;
