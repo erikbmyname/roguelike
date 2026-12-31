@@ -81,8 +81,9 @@ background stars.
 The Map layers window (`V`, or the button under the minimap) switches what the regional map, the star map and the minimap show. Each
 layer goes on and off by itself, and your choices are saved in the browser, along with where you
 dragged the window. **Your ships** (`1`) marks your other ships with their names and courses, and
-points at the ones beyond the edge of the screen with how far away they are. **Your stations** (`2`)
-does the same for stations. **Stars** (`3`) starts on. Off, it takes the stars off the minimap and
+points at the ones out of view with how far away they are, up to 60 tiles on the star map or 30
+sectors on the regional map (`SHIP_ARROW_RANGE` in `main.js`). **Your stations** (`2`) does the same
+for stations, at any distance. **Stars** (`3`) starts on. Off, it takes the stars off the minimap and
 fades the map, so ships and stations stand out. To add a layer, see the top of `src/layers.js`.
 
 ### The star map is infinite

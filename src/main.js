@@ -1,20 +1,20 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=27";
-import { StarSystem } from "./system.js?v=27";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=27";
-import { paintBody } from "./bodies.js?v=27";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=27";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=27";
-import { hashString } from "./rng.js?v=27";
-import { BUILD } from "./build.js?v=27";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=27";
-import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=27";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=27";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=27";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=27";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=27";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=27";
-import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=27";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=27";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=28";
+import { StarSystem } from "./system.js?v=28";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=28";
+import { paintBody } from "./bodies.js?v=28";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=28";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=28";
+import { hashString } from "./rng.js?v=28";
+import { BUILD } from "./build.js?v=28";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=28";
+import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=28";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=28";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=28";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=28";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=28";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=28";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=28";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=28";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -765,8 +765,12 @@ const MAP_COVERS = ["hud", "minimap", "layers", "open-layers", "log", "actions",
 const covered = (covers, x, y, halfW, halfH) =>
   covers.some((c) => c.width && x + halfW > c.left && x - halfW < c.right && y + halfH > c.top && y - halfH < c.bottom);
 
+// How far away a ship out of view still gets an arrow: sectors on the regional map, tiles on the
+// star map. Ships further off only show on the minimap.
+const SHIP_ARROW_RANGE = { region: 30, stars: 60 };
+
 // The "Your ships" layer: each ship with its name and course, and an arrow at the edge of the
-// screen for ships beyond it. Ships in the same spot share one marker.
+// screen for ships not too far beyond it. Ships in the same spot share one marker.
 function drawShipsLayer(camX, camY, tile, offX, offY) {
   const region = state.layer === "region";
   const cx = (x) => offX + (x - camX + 0.5) * tile, cy = (y) => offY + (y - camY + 0.5) * tile;
@@ -792,7 +796,7 @@ function drawShipsLayer(camX, camY, tile, offX, offY) {
   for (const { x, y, ships } of spots.values()) {
     const sx = cx(x), sy = cy(y);
     if (sx < 0 || sy < 0 || sx > canvas.width || sy > canvas.height || covered(covers, sx, sy, 4, 4)) {
-      drawEdgeArrow(sx, sy, x, y, ships.map((s) => s.ship.name), covers);
+      if (stepsTo(x, y) <= SHIP_ARROW_RANGE[state.layer]) drawEdgeArrow(sx, sy, x, y, ships.map((s) => s.ship.name), covers);
       continue;
     }
     if (region) {
@@ -828,11 +832,14 @@ function shipLabel(ship, x, y, icon = false) {
 
 let arrows = []; // the space taken by this frame's arrows, so they don't cover each other
 
+// Moves it takes you to reach a spot on the open map.
+const stepsTo = (x, y) => Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y));
+
 // Points from the middle of the screen at a spot (sx, sy) out of sight, with the names of the
 // ships or stations there and how many steps away it is. Sits as far out as it can without being covered.
 function drawEdgeArrow(sx, sy, x, y, names, covers, color = EXPLORER_COLOR) {
   const mx = canvas.width / 2, my = canvas.height / 2, dx = sx - mx, dy = sy - my;
-  const n = Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y));
+  const n = stepsTo(x, y);
   const unit = state.layer === "region" ? "sector" : "tile";
   const text = `${names.join(", ")}, ${n} ${unit}${n === 1 ? "" : "s"}`;
   const w = ctx.measureText(text).width, side = dy < 0 ? 24 : -24;
