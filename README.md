@@ -17,10 +17,11 @@ python3 -m http.server 8000
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
 Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
-`F` for the shipyard, `T` for the ship's mind, `+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
+`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
-The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy.
+The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy. Without one,
+you go back to the galaxy you were last in.
 
 ## How it works
 
@@ -55,6 +56,8 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/combat.js` | Turn-based combat, the ship grid used to find targets, and the loss analysis |
 | `src/husks.js` | The enemy: where husks sleep, their minds, what they drop, their sprites |
 | `src/mind-ui.js` | Rule editor, fight panel, loss report, and saving shards and rules |
+| `src/fleet.js` | Ships that fly themselves: the clock, their orders and rules, surveys, wear and losses |
+| `src/fleet-ui.js` | The fleet screen, and saving the fleet |
 | `src/build.js` | Build number shown in the HUD |
 
 See [PERFORMANCE.md](PERFORMANCE.md) for how rendering and memory are kept cheap.
@@ -162,3 +165,33 @@ with `node --test`.
 
 To add a condition or action, add it to `CONDITIONS` or `ACTIONS` in `rules.js`. A new action also
 needs a case in `perform` in `combat.js` and its verbs in `describeTurn` in `main.js`.
+
+## Ships that fly themselves
+
+You operate one ship. The others follow a program built from the same pool of shards. So far
+there's one, an explorer called Pathfinder. Press **G** for the fleet screen.
+
+- **Orders are whole jobs**: survey the nearest unknown star, or survey toward the core. Flying,
+  avoiding rocks and docking are free. Shards only buy judgment:
+  - No shards: the ship does its order once, then waits for you.
+  - **LOOP** repeats the order until something stops it, and wears the ship out twice as fast.
+  - **IF** breaks off when its hull is low, its wear is high, a husk spots it, or a system is crowded.
+  - **ELSE** is what it does when nothing above applies.
+- Shards can only be moved in or out while the ship is docked.
+- **Time** passes only when you move or wait: a tile inside a system is a tenth of a day, a tile on
+  the star map is a day, and a sector on the regional map is 64 days.
+- **Surveyed stars** get a green ring on the star map, with a square for a station and a red dot for
+  husks. Entering one shows all its husks on the minimap.
+- **Danger:** each husk in a system has a 1 in 4 chance of hitting a surveying ship. At full wear it
+  breaks down, and husks hit it for double. Docking repairs both.
+- **A lost ship** leaves its shards in a wreck near where you arrive in that system. A report names the
+  line that kept it out there and suggests a fix. Home port builds a replacement after 30 days.
+
+In simulated runs from 60 galaxies, a LOOP alone surveyed about 4 stars and never survived. Adding
+IF low hull made that about 18. Adding IF high wear as well, none were lost in 1,500 days.
+
+A ship only has a next event (arriving, being hit, finishing), so it costs nothing in between.
+To add a condition, action or order, add it to `TRIP_CONDITIONS`, `TRIP_ACTIONS` or `ORDERS` in
+`fleet.js`. An action or order also needs handling in `decide` and `act`.
+
+See [DESIGN.md](DESIGN.md) for what's planned next.

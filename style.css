@@ -102,7 +102,7 @@ html, body {
 .yard-buttons .yard-apply { background: #2f8f4e; }
 
 /* Ship minds and combat */
-#mind, #report {
+#mind, #report, #fleet {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
@@ -112,7 +112,7 @@ html, body {
   justify-content: center;
 }
 #report { z-index: 49; }
-#mind[hidden], #report[hidden], #fight[hidden] { display: none; }
+#mind[hidden], #report[hidden], #fleet[hidden], #fight[hidden] { display: none; }
 .shard-if { color: #5ad1ff; }
 .shard-else { color: #c890ff; }
 .shard-loop { color: #ff9a3a; }
@@ -128,7 +128,7 @@ html, body {
 .mind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #181b29; padding: 6px 8px; border-radius: 4px; }
 .mind-num { width: 1ch; opacity: 0.6; }
 .mind-tools { margin-left: auto; display: flex; gap: 4px; }
-.loop { display: inline-flex; gap: 4px; }
+.loop { display: inline-flex; align-items: center; gap: 4px; }
 .loop select { color: #ff9a3a; }
 .mind-panel .add-loop { background: none; color: #ff9a3a; border: 1px dashed #ff9a3a; }
 .mind-empty { opacity: 0.7; }
@@ -189,3 +189,15 @@ html, body {
   .fight-side { margin-bottom: 4px; }
   body.fighting #minimap, body.fighting #log, body.fighting #actions, body.fighting #help { display: none; }
 }
+
+/* The fleet screen */
+.ship-card { border: 1px solid #3a4060; border-radius: 4px; padding: 8px 12px; margin: 10px 0; }
+.ship-card h3, .fleet-news h3 { margin: 0 0 6px; font-size: 14px; }
+.ship-status { font-weight: normal; opacity: 0.8; }
+.ship-bars { max-width: 360px; margin-bottom: 8px; }
+.mind-row.running { box-shadow: inset 3px 0 #4fbf6a; }
+.mind-row.running .mind-num { opacity: 1; }
+.fleet-news { font-size: 13px; }
+.fleet-news > div { margin: 3px 0; }
+.fleet-news .day { opacity: 0.6; }
+.fleet-news > .blame, .fleet-news > .blame > * { opacity: 1; }

@@ -60,3 +60,8 @@ Measured in Node, every ship awake with 10 rules plus an ELSE, one full turn for
 | 100 | 0.09 ms |
 | 500 | 0.7 ms |
 | 1,000 | 1.7 ms |
+
+## Self-flying ships (Build 20)
+
+Ships that fly themselves are handled only when their next event is due, never per frame or per
+tile. Measured in Node: 200 explorers took 0.12 ms per game day on average, and 2.3 ms at worst.
