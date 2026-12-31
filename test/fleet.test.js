@@ -34,6 +34,20 @@ test("without shards a ship does its order once, then waits", () => {
   assert.equal(ship.phase, "travel");
 });
 
+test("naming a ship keeps its design, and a blank name restores the old one", () => {
+  const fleet = new Fleet(5), [ship] = fleet.ships;
+  fleet.rename(ship, "  Old Betsy ");
+  assert.deepEqual([ship.name, ship.loadout.name, ship.base, fleet.count("Pathfinder")], ["Old Betsy", "Old Betsy", "Pathfinder", 1]);
+  fleet.refit(ship, { ...ship.loadout });
+  assert.equal(ship.base, "Pathfinder");
+  const saved = new Fleet(5, { saved: JSON.parse(JSON.stringify(fleet)) });
+  assert.equal(saved.ships[0].name, "Old Betsy");
+  fleet.rename(ship, "x".repeat(40));
+  assert.equal(ship.name.length, 24);
+  fleet.rename(ship, "   ");
+  assert.equal(ship.name, "Pathfinder");
+});
+
 test("a survey reports what is really there", () => {
   const { fleet, ship } = send(5, {});
   run(fleet, ship);

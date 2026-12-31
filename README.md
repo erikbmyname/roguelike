@@ -189,7 +189,10 @@ needs a case in `perform` in `combat.js` and its verbs in `describeTurn` in `mai
 You fly one ship. The others each follow a program of their own, which can use every shard you own. You start with
 your own ship and an explorer called Pathfinder. Press **G** for the fleet screen.
 
-- **Jump aboard** any ship from there to fly it, wherever it is. A jump takes 20 days to recharge,
+- **Each ship is one line:** its name, what it's doing, and its hull and wear. Click it to name the ship and
+  see its rules. A named ship keeps its design, so stations still count and replace it. Naming it in the
+  shipyard instead makes it the first of a new design.
+- **Jump** to any ship from there to fly it, wherever it is. A jump takes 20 days to recharge,
   and you can't jump out of a fight. You never arrive within a husk's reach.
 - **The ship you leave** starts on its own rules. Without an IF, ELSE or LOOP it ignores its
   order and sits where you left it. Left near a station, it docks and repairs first.

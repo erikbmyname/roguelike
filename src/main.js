@@ -1,20 +1,20 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=26";
-import { StarSystem } from "./system.js?v=26";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=26";
-import { paintBody } from "./bodies.js?v=26";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=26";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=26";
-import { hashString } from "./rng.js?v=26";
-import { BUILD } from "./build.js?v=26";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=26";
-import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=26";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=26";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=26";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=26";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=26";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=26";
-import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=26";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=26";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=27";
+import { StarSystem } from "./system.js?v=27";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=27";
+import { paintBody } from "./bodies.js?v=27";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=27";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=27";
+import { hashString } from "./rng.js?v=27";
+import { BUILD } from "./build.js?v=27";
+import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=27";
+import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=27";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=27";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=27";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=27";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=27";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=27";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=27";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=27";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -46,6 +46,13 @@ const fightPanel = createFightPanel(document.getElementById("fight"), {
 const huskSprites = buildHuskSprites();
 const fleetScreen = createFleetScreen(document.getElementById("fleet"), {
   jump: (ship) => { fleetScreen.close(); jumpTo(ship); },
+  rename: (ship, name) => {
+    state.fleet.rename(ship, name);
+    if (ship.phase === "piloted") state.hero.name = ship.name;
+    if (ship.flagship) saveLoadout(ship.loadout); // you start the next galaxy in it
+    saveShips();
+    render();
+  },
   sendOut: (ship) => { state.fleet.sendOut(ship); fleetChanged(); },
   recall: (ship) => { state.fleet.recall(ship); fleetChanged(); },
   order: (station) => { station.armed = true; state.fleet.think(); fleetChanged(); },
