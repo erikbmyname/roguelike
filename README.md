@@ -17,7 +17,7 @@ python3 -m http.server 8000
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
 Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
-`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `1` to show your ships on the maps, `Shift+R` or the button for a new galaxy.
+`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `1` and `2` to show your ships and stations on the maps, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
 The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy. Without one,
@@ -37,8 +37,9 @@ The game is a stack of screens you fly *into* and back *out of*:
 - **Solar system**: a big map with the star, planets, moons, stations and asteroid belts,
   inside a dashed border. Press Esc (or the red button) to go back
   to the star map, where you reappear on the same star.
-- **Later**: planet surfaces and station decks, entered with the same Enter button while over a
-  planet or station (it already shows up there, and says it's coming later).
+- **Stations**: press Enter over one to dock and open its screen (see "Stations that build ships").
+- **Later**: planet surfaces, entered with the same Enter button while over a planet (it already
+  shows up there, and says it's coming later).
 
 | File | What it does |
 | --- | --- |
@@ -58,6 +59,9 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/mind-ui.js` | Rule editor, fight panel, loss report, and saving shards and rules |
 | `src/fleet.js` | Your ships: jumping between them, the clock, their orders and rules, surveys, wear and losses |
 | `src/fleet-ui.js` | The fleet screen, and saving the fleet |
+| `src/stations.js` | Your stations: their programs, services and ship designs |
+| `src/station-ui.js` | The Stations tab of the fleet screen |
+| `src/program-ui.js` | The rule editor for self-flying ships and ship designs |
 | `src/layers.js` | Map layers: the list of things the maps can show, and the panel that switches them |
 | `src/build.js` | Build number shown in the HUD |
 
@@ -77,7 +81,7 @@ background stars.
 The panel under the minimap switches extra information on and off, on both the regional map and
 the star map. Everything starts off, and your choice is saved in the browser. **Your ships** (`1`)
 marks your other ships with their names and courses, and points at the ones beyond the edge of the
-screen with how far away they are. To add a layer, see the top of `src/layers.js`.
+screen with how far away they are. **Your stations** (`2`) does the same for stations. To add a layer, see the top of `src/layers.js`.
 
 ### The star map is infinite
 
@@ -111,7 +115,7 @@ star and 320 around a giant. Hold Shift to cruise 4 tiles per step.
   gas: drifting clouds of the same colour that cover more of the system, and thicker, the
   deeper in the nebula the star is (measured from the 7x7 star-map tiles around it).
 
-Flying over a planet, moon or station shows the Enter button (landing and docking come later).
+Flying over a planet, moon or station shows the Enter button (landing comes later).
 
 **Memory.** A system is split in two. The few dozen *bodies* (star, planets, moons, stations)
 are laid out once on entry as plain numbers, indexed on a coarse grid so collision checks only
@@ -188,7 +192,7 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
 - **Parked ships are exposed:** if husks live in that system, each gets a 1 in 4 chance to hit it every
   15 days. Docked ships and ships in open space are safe.
 - **If your ship is destroyed** it's gone, and you wake up in the nearest one left, with no recharge to
-  wait for. If there isn't one, the run ends and a new galaxy starts. Shards carry over.
+  wait for. If there isn't one but a station is building one, you wake up in that. Otherwise the run ends and a new galaxy starts. Shards carry over.
 
 - **Orders are whole jobs**: survey the nearest unknown star, or survey toward the core. Flying,
   avoiding rocks and docking are free. Shards only buy judgment:
@@ -204,7 +208,7 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
 - **Danger:** each husk in a system has a 1 in 4 chance of hitting a surveying ship. At full wear it
   breaks down, and husks hit it for double. Docking repairs both.
 - **A lost ship** leaves its shards in a wreck in that system. A report names the line that kept it out
-  there and suggests a fix. Home port builds another of the same design after 30 days.
+  there and suggests a fix. It isn't replaced unless one of your stations does it.
 
 In simulated runs from 60 galaxies, a LOOP alone surveyed about 4 stars and never survived. Adding
 IF low hull made that about 18. Adding IF high wear as well, none were lost in 1,500 days.
@@ -212,5 +216,26 @@ IF low hull made that about 18. Adding IF high wear as well, none were lost in 1
 A ship only has a next event (arriving, being hit, finishing), so it costs nothing in between.
 To add a condition, action or order, add it to `TRIP_CONDITIONS`, `TRIP_ACTIONS` or `ORDERS` in
 `fleet.js`. An action or order also needs handling in `decide` and `act`.
+
+## Stations that build ships
+
+You start with one station, your home port. Docking at another (fly onto it and press Enter) makes it
+yours. Program them from the **Stations** tab of the fleet screen (**G**), wherever you are.
+
+- **Ship designs:** a station copies the hull, modules and rules of a ship docked there. You can edit
+  a design's rules for free, and choose whether new ships are sent out or kept docked.
+- **Programs** use the same shards as ships:
+  - No shards: it builds one ship each time you press **Do it once**.
+  - **IF** you have fewer than N of a design, or you lost one, build one. It stays active.
+  - **LOOP** repeats the order until the berths are full.
+  - **ELSE** is what it does when nothing above applies.
+- **Services:** build a ship, or send a tug to bring back the shards in a wreck. A station does one job
+  at a time, so the order of its rules decides what comes first.
+- **A new ship needs its design's shards** from your spare ones. If there aren't enough it waits in dock,
+  and sets out by itself when there are.
+- **Limits:** a scout takes 15 days, a corvette 30, a frigate 60 and a cruiser 120. Each station gives you
+  4 berths, shared by the whole fleet. All stations around one star count as one.
+
+To add a service or condition, add it to `SERVICES` or `STATION_CONDITIONS` in `stations.js`.
 
 See [DESIGN.md](DESIGN.md) for what's planned next.

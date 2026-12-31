@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=22";
-import { distance, explainLoss } from "./combat.js?v=22";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, spareShards, lineText, lineName } from "./rules.js?v=23";
+import { distance, explainLoss } from "./combat.js?v=23";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
@@ -108,7 +108,7 @@ export function createMindEditor(root) {
       return el(`div.shard${have ? "" : ".missing"}`, {},
         el(`b.shard-${k}`, {}, s.word), ` ${s.name}`,
         el("div", {}, have ? s.gives : "Not found yet. Salvage husk wrecks."),
-        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use${lent[k] ? `, ${lent[k]} with your other ships` : ""}` : ""));
+        el("div.shard-count", {}, have ? `${used[k]} of ${have} in use${lent[k] ? `, ${lent[k]} with your ships and stations` : ""}` : ""));
     });
 
     root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Ship's mind" },

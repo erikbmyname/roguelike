@@ -3,10 +3,11 @@
 //
 // To add one, add it to LAYERS, then draw it where state.layers.<id> is on: see
 // drawShipsLayer (the maps) and drawMinimapMarker (the minimap) in main.js.
-import { el } from "./mind-ui.js?v=22";
+import { el } from "./mind-ui.js?v=23";
 
 export const LAYERS = [
   { id: "ships", label: "Your ships" },
+  { id: "stations", label: "Your stations" },
 ];
 
 const STORAGE_KEY = "space-roguelike:layers";

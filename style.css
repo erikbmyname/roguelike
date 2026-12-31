@@ -235,3 +235,14 @@ html, body {
 .fleet-news > div { margin: 3px 0; }
 .fleet-news .day { opacity: 0.6; }
 .fleet-news > .blame, .fleet-news > .blame > * { opacity: 1; }
+
+/* Stations */
+.tabs { display: flex; gap: 6px; border-bottom: 2px solid #3a4060; }
+.tabs button { font: inherit; color: #e8e2d0; background: #1c2030; border: 0; border-radius: 4px 4px 0 0; padding: 6px 14px; cursor: pointer; }
+.tabs .on { background: #3a4060; color: #fff; }
+.ship-card h4 { margin: 14px 0 6px; font-size: 13px; }
+.mind-tools .go { background: #2f8f4e; }
+.mind-tools { align-items: center; }
+.design { margin-bottom: 6px; }
+.design-rules { border-left: 3px solid #3a4060; margin: 6px 0 10px; padding-left: 10px; }
+.design-rules p { margin: 0 0 8px; }
