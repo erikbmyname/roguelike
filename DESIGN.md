@@ -28,6 +28,13 @@ Where the game is heading. The [README](README.md) covers what exists now.
 - Which abilities open up new areas, and do shards themselves act as those abilities?
 - Do gas giants, which have no surface, get something different?
 
+## More map layers
+
+The maps have switchable layers (`src/layers.js`), with your ships as the first. Ideas for later:
+
+- Stations you own, once stations can be owned.
+- Resources, once there are any.
+
 ## Next for self-flying ships
 
 - **Trade** needs cargo, prices and docking.

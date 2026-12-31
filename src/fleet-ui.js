@@ -1,7 +1,7 @@
 // The fleet screen: what each ship is doing, its program, and the latest reports.
 // The ships themselves are in fleet.js.
-import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, MAX_WEAR, DAY, usedByProgram } from "./fleet.js?v=21";
-import { el, select, bar } from "./mind-ui.js?v=21";
+import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, MAX_WEAR, DAY, usedByProgram } from "./fleet.js?v=22";
+import { el, select, bar } from "./mind-ui.js?v=22";
 
 const STORAGE_KEY = "space-roguelike:fleet";
 

@@ -17,7 +17,7 @@ python3 -m http.server 8000
 
 Controls: arrows / WASD / numpad / `hjklyubn` to move (numpad and `yubn` move diagonally),
 Enter or `E` to go into the star (or planet) under the ship, Esc to back out,
-`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `Shift+R` or the button for a new galaxy.
+`F` for the shipyard, `T` for the ship's mind, `G` for the fleet, `.` to wait, `+`/`-` to zoom, `M` to toggle the minimap, `1` to show your ships on the maps, `Shift+R` or the button for a new galaxy.
 Clicking or tapping steps toward the tap.
 
 The seed is in the URL (`?seed=...`), so the same link always gives the same galaxy. Without one,
@@ -58,6 +58,7 @@ The game is a stack of screens you fly *into* and back *out of*:
 | `src/mind-ui.js` | Rule editor, fight panel, loss report, and saving shards and rules |
 | `src/fleet.js` | Your ships: jumping between them, the clock, their orders and rules, surveys, wear and losses |
 | `src/fleet-ui.js` | The fleet screen, and saving the fleet |
+| `src/layers.js` | Map layers: the list of things the maps can show, and the panel that switches them |
 | `src/build.js` | Build number shown in the HUD |
 
 See [PERFORMANCE.md](PERFORMANCE.md) for how rendering and memory are kept cheap.
@@ -70,6 +71,13 @@ a fade-out past the rim. The regional map draws that field, and the star map use
 field to decide how likely each 12x12 cell is to hold a star: almost every cell in the core,
 about a third in an arm, a few percent in the void. Crowded sectors also get more faint
 background stars.
+
+### Map layers
+
+The panel under the minimap switches extra information on and off, on both the regional map and
+the star map. Everything starts off, and your choice is saved in the browser. **Your ships** (`1`)
+marks your other ships with their names and courses, and points at the ones beyond the edge of the
+screen with how far away they are. To add a layer, see the top of `src/layers.js`.
 
 ### The star map is infinite
 
