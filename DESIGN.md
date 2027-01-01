@@ -142,6 +142,12 @@ Turn-based, no dice, on the system map. *(built)*
 runs at once with its program and modules, and the report shows the result. No separate "power score".
 *(planned, pass 2. For now husks do a set share of damage to ships on their own.)*
 
+**Difficulty target.** A ship of a tier's class with one IF and one ELSE wins against one husk there and keeps at least
+60% of its hull, and it survives two at once. A Scout can always outrun an outer husk. A test holds the game to this. *(built)*
+
+**The forecast** shows before and during every fight how it ends if you follow your rules. With no dice it's exact, so walking
+into a losing fight is a choice, and changing a rule shows at once whether it helps. *(built)*
+
 ## Trade and money
 
 **Credits** are one wallet for the whole fleet. *(built)*
@@ -202,7 +208,7 @@ avoid a route another ship is already on. A purchase never uses more than half y
 ## Exploration
 
 - **Surveys** find stations, planets, belts and husks, and pay. *(built)*
-- **Entering a system yourself** for the first time pays half as much, and leaves it marked. *(built)*
+- **Entering a system yourself** for the first time pays half the tier 1 rate, and leaves it marked. *(built)*
 - **Finds** *(planned, pass 8)*: about one system in six holds something that isn't on the survey, from derelicts
   to explore, distress calls and frozen convoys to old minds that offer a deal. Each is one screen of text, two or three choices, and
   a result that depends on your ship, cargo or programs, never on luck.
@@ -271,6 +277,7 @@ One pass per prompt. Reported bugs come first in any pass. Tune-ups add no new s
 
 - [x] **Pass 1, Trade** (Build 29): money, goods, markets, cargo, mining, paid shipyard and building, the trade order, danger
   tiers, goals, and a readable top bar.
+- [x] **Fixes** (Build 30): weaker husks everywhere, fight forecasts, one husk waking at a time, faster repairs in flight.
 - [ ] **Pass 2, Danger on the road:** raiders on routes, the patrol and escort orders, ships on their own fight with
   the real combat engine, modules as loot.
 - [ ] **Pass 3, Tune-up:** split up `main.js`, profile with 100 ships, go through every screen on a phone, balance
@@ -289,6 +296,7 @@ One pass per prompt. Reported bugs come first in any pass. Tune-ups add no new s
 Newest first. Erikbee's own are marked (E).
 
 - Claude designs, commits to main, and summarizes each pass. (E, 2027-01-01)
+- Husks were overtuned in general, so they were weakened across all tiers. (E, Build 30)
 - No fuel, no stale prices, no dice in combat. Husks scale with depth and not with your hull.
 - A new galaxy starts you in a Scout. Shards carry over, ships and money don't.
 - Map layers switch on and off separately. Ship arrows only within a short to medium range. (E)

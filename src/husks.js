@@ -1,8 +1,8 @@
 // Husks: the one enemy so far. Drones left over from the machine minds, asleep near planets
 // until a ship comes close. This file places them in a solar system, decides which mind each
 // one runs and which shard it leaves behind, and draws them.
-import { makeRng } from "./rng.js?v=29";
-import { TERRAIN } from "./tiles.js?v=29";
+import { makeRng } from "./rng.js?v=30";
+import { TERRAIN } from "./tiles.js?v=30";
 
 // Where a system's husks sleep: [{ id, x, y }]. Seeded, so it's the same every visit. The
 // first is always a short flight in from where you arrive.

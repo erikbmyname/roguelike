@@ -13,24 +13,24 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=29";
-import { StarSystem } from "./system.js?v=29";
-import { huskPosts } from "./husks.js?v=29";
-import { TERRAIN } from "./tiles.js?v=29";
-import { hash2 } from "./rng.js?v=29";
-import { dangerAt } from "./region.js?v=29";
-import { GOODS, MARKETS, FEE, marketKind, priceAt, sells, costOf, incomeOf, affordable, push, pressureNow, held, cargoText, validCargo, money } from "./goods.js?v=29";
-import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=29";
-import { SERVICES, BERTHS, MAX_DESIGNS, planFor, designPrice, replaces, newStation, validStation, designOf } from "./stations.js?v=29";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=30";
+import { StarSystem } from "./system.js?v=30";
+import { huskPosts } from "./husks.js?v=30";
+import { TERRAIN } from "./tiles.js?v=30";
+import { hash2 } from "./rng.js?v=30";
+import { dangerAt } from "./region.js?v=30";
+import { GOODS, MARKETS, FEE, marketKind, priceAt, sells, costOf, incomeOf, affordable, push, pressureNow, held, cargoText, validCargo, money } from "./goods.js?v=30";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=30";
+import { SERVICES, BERTHS, MAX_DESIGNS, planFor, designPrice, replaces, newStation, validStation, designOf } from "./stations.js?v=30";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.
 export const TICKS = { system: 1, stars: DAY, region: 64 * DAY };
 
 export const MAX_WEAR = 10;
-const HIT = 0.2; // share of a full hull lost each time a husk spots a corvette in the outer arms...
+const HIT = 0.15; // share of a full hull lost each time a husk spots a corvette in the outer arms...
 const HIT_HULLS = [60, 120, 240, 480]; // ...and, per danger tier, the hull that loses that much
-const SPOT_CHANCE = 0.25; // per husk, per survey
+const SPOT_CHANCE = 0.2; // per husk, per survey
 const WEAR = 1; // per survey...
 const LOOP_WEAR = 2; // ...or this much when a LOOP drives it
 const RESTART_WEAR = 4; // wear left after a breakdown
@@ -247,14 +247,19 @@ export class Fleet {
     this.stats.entered++;
     if (this.known[keyOf(star)]) return 0;
     this.known[keyOf(star)] = 1;
-    const pay = Math.round(this.surveyPay(star) / 2);
+    const pay = Math.round(this.chartValue(star) / 2);
     this.credits += pay;
     return pay;
   }
 
-  surveyPay(star) {
+  chartValue(star) {
     const f = this.factsOf(star);
-    return (90 + 30 * f.planets + (f.stations ? 120 : 0)) * TIER_PAY[dangerAt(star.x, star.y).tier - 1];
+    return 90 + 30 * f.planets + (f.stations ? 120 : 0);
+  }
+
+  // A full survey is worth more where it's dangerous. Just looking in isn't.
+  surveyPay(star) {
+    return this.chartValue(star) * TIER_PAY[dangerAt(star.x, star.y).tier - 1];
   }
 
   // The station system nearest to where you start.
@@ -703,7 +708,7 @@ export class Fleet {
     ship.wear = Math.min(MAX_WEAR, ship.wear + (line.loop ? LOOP_WEAR : WEAR));
     if (ship.wear < MAX_WEAR) return false;
     ship.wear = RESTART_WEAR;
-    if (this.husksAt(star).length && this.hurt(ship, this.hitShare(ship) * 2, "breakdown")) return true;
+    if (this.husksAt(star).length && this.hurt(ship, this.hitShare(ship) * 3, "breakdown")) return true;
     this.settle(ship, "adrift");
     ship.start = this.time;
     ship.until = this.time + ADRIFT_TIME;

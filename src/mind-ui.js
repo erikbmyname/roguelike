@@ -1,7 +1,7 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=29";
-import { distance, explainLoss } from "./combat.js?v=29";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=30";
+import { distance, explainLoss, SIGHT } from "./combat.js?v=30";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
@@ -182,7 +182,8 @@ export function createFightPanel(root, on) {
   // Buttons drop focus after a click, so Space keeps meaning "let the mind act".
   const button = (spec, props, text) => el(spec, { ...props, onclick: (e) => { e.currentTarget.blur(); props.onclick(); } }, text);
   return {
-    update(fight, auto, status) {
+    // odds: how the fight would end if you followed the mind, see forecast() in combat.js.
+    update(fight, auto, status, odds) {
       root.hidden = !fight;
       if (!fight) return root.replaceChildren();
       const { hero } = fight, foe = fight.target;
@@ -198,6 +199,8 @@ export function createFightPanel(root, on) {
           program(foe.program, { known: foe.seen }),
           fight.foes.length > 1 ? el("div", {}, `${fight.foes.length} husks are awake`) : null) : null,
         el("div.fight-status", {}, status),
+        odds ? el(`div.odds${odds.won ? "" : ".bad"}`, {}, odds.won ? `${next || hero.overheated ? "Your" : "Close in by hand (2), and your"} rules win this with ${odds.hull} hull left.`
+          : `Your rules ${odds.won === false ? "lose" : "don't win"} this. Change them (T), or retreat (3) until you're more than ${SIGHT} tiles away.`) : null,
         el("div.fight-buttons", {},
           button("button.think", { onclick: on.think }, hero.overheated ? "Wait it out (Space)" : next ? "Follow the mind (Space)" : "No rule applies"),
           button(`button${auto ? ".on" : ""}`, { onclick: on.auto }, auto ? "Stop auto (P)" : "Auto (P)"),

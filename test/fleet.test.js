@@ -74,7 +74,7 @@ test("each shard makes an explorer last longer", () => {
   const blind = score([]);
   const one = score([IF("hull_low", "dock")]);
   const two = score([IF("hull_low", "dock"), IF("wear_high", "dock")]);
-  assert.ok(blind.lost > seeds.length * 0.9, `blind lost ${blind.lost}`);
+  assert.ok(blind.lost > seeds.length * 0.7, `blind lost ${blind.lost}`);
   assert.ok(one.surveyed > blind.surveyed * 2);
   assert.ok(two.lost < one.lost && two.surveyed > one.surveyed);
 });

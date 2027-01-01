@@ -179,12 +179,17 @@ one kind of thinking. Husks (red dots on a system's minimap) are drones still ru
   and movement keys or `1`-`5` take over by hand. If no rule applies, control comes back to you.
 - **Heat:** firing adds 3 and ships cool by 2 a turn. Each LOOP repeat adds 1 more than the last.
   At 10 the ship overheats: it loses its next turn, drops its shields and takes double damage.
+- **The forecast:** combat has no dice, so the game works out how a fight would end if you followed your
+  rules. Sleeping husks show it in a dashed square, which is where they notice you: green means you'd win, amber that
+  it's close, red that you'd lose. The fight panel updates it every turn, and auto stops once if you're losing.
+- **Getting away:** retreat (3), and vent (4) when heat reaches 7, until you're more than 13 tiles off.
+- **Husks wake one at a time**, unless you come within 5 tiles of another.
 - You see each of a husk's rules once it has used it.
 - **After a loss** a report names the rule that cost the most hull, and you wake up in another ship.
   Husks you destroyed stay destroyed. Combat has no randomness.
 - Husks get stronger toward the core, in four danger tiers: built like a Scout, a Corvette, a Frigate
   and a Cruiser. The top bar shows the tier you're in. Within a tier they get up to 30% tougher on the way in, though your
-  first few are easier. Wrecks also hold relics to sell: 2, 4, 8 or 16 by tier.
+  first few in a galaxy are easier. Wrecks also hold relics to sell: 2, 4, 8 or 16 by tier.
 
 Shards, rules and cleared husks are saved in the browser. Combat logic has no DOM code. Test it
 with `node --test`.
@@ -206,7 +211,7 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
   order and sits where you left it. Left near a station, it docks and repairs first.
 - **Combat rules (T) travel with you** and work in whichever ship you're flying. Each ship has its own
   modules, hull and wear, and the shipyard refits the one you're in.
-- **Parked ships are exposed:** if husks live in that system, each gets a 1 in 4 chance to hit it every
+- **Parked ships are exposed:** if husks live in that system, each gets a 1 in 5 chance to hit it every
   15 days. Docked ships and ships in open space are safe.
 - **If your ship is destroyed** it's gone, and you wake up in the nearest one left, with no recharge to
   wait for. If there isn't one, you wake up in the next one a station builds, and your crew orders the cheapest one you can afford if none is under way.
@@ -224,13 +229,13 @@ your own ship and an explorer called Pathfinder. Press **G** for the fleet scree
   the star map is a day, and a sector on the regional map is 64 days.
 - **Surveyed stars** get a green ring on the star map, with a square for a station and a red dot for
   husks. Entering one shows all its husks on the minimap.
-- **Danger:** each husk in a system has a 1 in 4 chance of hitting a surveying ship. At full wear it
-  breaks down, and husks hit it for double. Docking repairs both.
+- **Danger:** each husk in a system has a 1 in 5 chance of hitting a surveying ship. At full wear it
+  breaks down, and husks hit it three times as hard. Docking repairs both.
 - **A lost ship** costs you no shards. A report names the line that kept it out
   there and suggests a fix. It isn't replaced unless one of your stations does it.
 
-In simulated runs from 60 galaxies, a LOOP alone surveyed about 4 stars and never survived. Adding
-IF low hull made that about 18. Adding IF high wear as well, none were lost in 1,500 days.
+In simulated runs from 60 galaxies, a LOOP alone surveyed about 6 stars and never survived. Adding
+IF low hull made that about 15. Adding IF high wear as well, none were lost in 1,500 days.
 
 A ship only has a next event (arriving, being hit, finishing), so it costs nothing in between.
 To add a condition, action or order, add it to `TRIP_CONDITIONS`, `TRIP_ACTIONS` or `ORDERS` in
@@ -247,7 +252,7 @@ One wallet, in credits (cr), pays for the whole fleet. You start with 1,000.
   station nearby pays best for each good.
 - **Prices** fall as you sell and rise as you buy, recover by half every 15 days, and swing slowly with the seasons. Stations keep
   5%, except your own.
-- **Relics** from husk wrecks sell anywhere. Charting a new system pays, and a survey by a ship pays double that.
+- **Relics** from husk wrecks sell anywhere. Charting a new system pays, and a full survey by a ship pays double that, or more closer to the core.
 - **Mining:** fly into an asteroid to break it up for 2 ore, or ice in the sparse outer belts.
 - **Trading ships** pick the route that earns most per day, never spend more than half your money on a load, and
   avoid each other's routes. Your home port has a design for one, the Packrat. Husks in a system

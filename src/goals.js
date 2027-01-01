@@ -2,8 +2,7 @@
 // met shows in the top bar, but they can be met in any order.
 //
 // Each `met` gets { fleet, progress }, as in main.js. Pure logic, no DOM.
-import { HULLS } from "./ships.js?v=29";
-import { dangerAt } from "./region.js?v=29";
+import { HULLS } from "./ships.js?v=30";
 
 const cleared = (p) => Object.values(p.cleared).flatMap((system) => Object.values(system));
 const usesShards = (program) => program.rules.length > 0 || !!program.otherwise;
@@ -22,14 +21,14 @@ export const GOALS = [
   { id: "replace", text: "Give your home port an IF, so it replaces the ships you lose", reward: 500, met: ({ fleet }) => fleet.stations.some((s) => usesShards(s.program) || s.program.order.loop) },
   { id: "charter", text: "Dock at another station and charter it", reward: 500, met: ({ fleet }) => fleet.stations.length > 1 },
   { id: "fleet", text: "Have 6 ships", reward: 800, met: ({ fleet }) => fleet.ships.length >= 6 },
-  { id: "deeper", text: "Visit a system in the mid arms, closer to the core", reward: 1000, met: ({ fleet }) => visited(fleet, 2) },
+  { id: "deeper", text: "Destroy a husk in the mid arms (danger 2), closer to the core", reward: 1000, met: ({ fleet }) => beaten(fleet, 2) },
   { id: "rich", text: "Save up 20,000 cr", reward: 1000, met: ({ fleet }) => fleet.credits >= 20000 },
   { id: "frigate", text: "Fly a Frigate or better", reward: 2000, met: ({ fleet }) => order.indexOf(fleet.pilot?.loadout.hull) > 1 },
-  { id: "inner", text: "Visit a system in the inner arms", reward: 3000, met: ({ fleet }) => visited(fleet, 3) },
-  { id: "core", text: "Visit a system in the galactic core", reward: 10000, met: ({ fleet }) => visited(fleet, 4) },
+  { id: "inner", text: "Destroy a husk in the inner arms (danger 3)", reward: 3000, met: ({ fleet }) => beaten(fleet, 3) },
+  { id: "core", text: "Destroy a husk in the galactic core (danger 4)", reward: 10000, met: ({ fleet }) => beaten(fleet, 4) },
 ];
 
-const visited = (fleet, tier) => Object.entries(fleet.known).some(([k, v]) => v === 1 && dangerAt(...k.split(",").map(Number)).tier >= tier);
+const beaten = (fleet, tier) => (fleet.stats.tier ?? 0) >= tier;
 
 export const nextGoal = (fleet) => GOALS.find((g) => !fleet.goals.includes(g.id)) ?? null;
 

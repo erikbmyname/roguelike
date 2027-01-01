@@ -1,12 +1,12 @@
 // The fleet screen: what each ship is doing, its program, your stations, and the latest reports.
 // The ships themselves are in fleet.js.
-import { MAX_WEAR, DAY, NAME_LENGTH, hasShards } from "./fleet.js?v=29";
-import { planFor } from "./stations.js?v=29";
-import { HULLS } from "./ships.js?v=29";
-import { held, cargoText, money } from "./goods.js?v=29";
-import { el } from "./mind-ui.js?v=29";
-import { programRows, programText, addLineButtons } from "./program-ui.js?v=29";
-import { stationsTab } from "./station-ui.js?v=29";
+import { MAX_WEAR, DAY, NAME_LENGTH, hasShards } from "./fleet.js?v=30";
+import { planFor } from "./stations.js?v=30";
+import { HULLS } from "./ships.js?v=30";
+import { held, cargoText, money } from "./goods.js?v=30";
+import { el } from "./mind-ui.js?v=30";
+import { programRows, programText, addLineButtons } from "./program-ui.js?v=30";
+import { stationsTab } from "./station-ui.js?v=30";
 
 const STORAGE_KEY = "space-roguelike:fleet";
 const FEW_REPORTS = 4;

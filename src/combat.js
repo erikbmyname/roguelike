@@ -4,8 +4,8 @@
 // A unit is { side, x, y, hull, shield, heat, range, speed, weapons, program, ... }. Each turn
 // it takes one decision, from its program (see rules.js) or from the player. `Units` keeps
 // ships in a coarse grid so looking for a target only checks nearby cells, never every ship.
-import { decide, lineText, lineName, LOW } from "./rules.js?v=29";
-import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=29";
+import { decide, lineText, lineName, LOW } from "./rules.js?v=30";
+import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=30";
 
 export const MAX_HEAT = 10;
 export const COOLING = 2; // heat lost at the end of every turn
@@ -13,7 +13,8 @@ export const FIRE_HEAT = 3;
 export const RETREAT_HEAT = 3;
 export const VENT = 6;
 export const RESTART_HEAT = 4; // heat left after an overheated ship has sat out a turn
-export const WAKE_RANGE = 9; // a sleeping husk notices you this close
+export const WAKE_RANGE = 9; // a sleeping husk notices you this close...
+export const BUSY_RANGE = 5; // ...or this close once you're fighting another
 export const SIGHT = 13; // further than this and a ship has lost its target
 
 export const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -111,9 +112,9 @@ export function huskUnit(hullId, mind, tough, pos) {
   const ref = shipStats(defaultLoadout(hullId));
   return unit({
     side: "husk", name: "Husk", asleep: true, ...pos, mind, program: HUSK_MINDS[mind],
-    weapons: [{ range: 5, damage: Math.max(1, Math.round((20 + ref.armor + ref.shield) / 8)) }],
+    weapons: [{ range: 5, damage: Math.max(1, Math.floor((20 + ref.armor + ref.shield) / 11)) }],
     range: 5, speed: 2,
-    hull: Math.round(ref.damage * 5 * (1 + 0.1 * Math.min(tough, 6))), shield: 0,
+    hull: Math.round(ref.damage * 3.5 * (1 + 0.1 * Math.min(tough, 6))), shield: 0,
   });
 }
 
@@ -249,12 +250,15 @@ export class Fight {
     this.wake();
   }
 
-  // Wakes sleeping husks near the hero. Returns the new ones.
+  // Wakes sleeping husks near the hero: any within BUSY_RANGE, and the nearest within WAKE_RANGE
+  // if nothing else is awake. Returns the new ones.
   wake() {
-    const found = [];
+    let found = [];
     this.units.near(this.hero.x, this.hero.y, WAKE_RANGE, (u) => {
       if (u.side === "husk" && u.hull > 0 && !this.foes.includes(u) && distance(u, this.hero) <= WAKE_RANGE) found.push(u);
     });
+    const close = found.filter((u) => distance(u, this.hero) <= BUSY_RANGE);
+    found = close.length || this.foes.length ? close : found.sort((a, b) => distance(a, this.hero) - distance(b, this.hero)).slice(0, 1);
     for (const u of found) {
       this.foes.push(u);
       u.asleep = false;
@@ -315,6 +319,21 @@ export class Fight {
     return events;
   }
 }
+
+// How a fight would go from here if the hero only followed its rules, closing in when none applies.
+// There are no dice, so this is what would happen. Returns { won, hull }: won is null if neither
+// side wins. Nothing you pass in is changed.
+export function forecast(hero, foes, walkable) {
+  const units = new Units(walkable), me = { ...hero, asleep: false };
+  units.add(me);
+  for (const f of foes) units.add({ ...f, seen: new Set() });
+  const fight = new Fight(units, me);
+  for (let i = 0; i < 80 && !fight.over; i++) fight.turn(fight.next() ?? (me.overheated ? null : { act: "approach", loop: 0 }));
+  return { won: fight.over === "won" ? true : fight.over === "lost" ? false : null, hull: Math.ceil(me.hull) };
+}
+
+// The same for a sleeping husk, from where it would notice you.
+export const forecastAsleep = (hero, husk) => forecast({ ...hero, x: 0, y: 0 }, [{ ...husk, x: WAKE_RANGE, y: 0 }]);
 
 // --- Why did I lose? ------------------------------------------------------------------
 

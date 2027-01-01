@@ -1,23 +1,23 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=29";
-import { StarSystem } from "./system.js?v=29";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion, dangerAt, TIER_NAMES } from "./region.js?v=29";
-import { paintBody } from "./bodies.js?v=29";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=29";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=29";
-import { hashString } from "./rng.js?v=29";
-import { BUILD } from "./build.js?v=29";
-import { composeShip, shipStats, defaultLoadout, HULLS, SHIP_DETAIL } from "./ships.js?v=29";
-import { createShipyard } from "./shipyard.js?v=29";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=29";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING, TIER_HULLS } from "./combat.js?v=29";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=29";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=29";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=29";
-import { GOODS, MARKETS, held as heldCargo, money } from "./goods.js?v=29";
-import { nextGoal, checkGoals } from "./goals.js?v=29";
-import { createDockScreen } from "./dock-ui.js?v=29";
-import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=29";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=29";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=30";
+import { StarSystem } from "./system.js?v=30";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion, dangerAt, TIER_NAMES } from "./region.js?v=30";
+import { paintBody } from "./bodies.js?v=30";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=30";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=30";
+import { hashString } from "./rng.js?v=30";
+import { BUILD } from "./build.js?v=30";
+import { composeShip, shipStats, defaultLoadout, HULLS, SHIP_DETAIL } from "./ships.js?v=30";
+import { createShipyard } from "./shipyard.js?v=30";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=30";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING, TIER_HULLS, BUSY_RANGE, forecast, forecastAsleep } from "./combat.js?v=30";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=30";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=30";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=30";
+import { GOODS, MARKETS, held as heldCargo, money } from "./goods.js?v=30";
+import { nextGoal, checkGoals } from "./goals.js?v=30";
+import { createDockScreen } from "./dock-ui.js?v=30";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=30";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=30";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -235,6 +235,8 @@ function enterSystem(star) {
   const stations = bodies.filter((b) => b.kind === TERRAIN.STATION).length;
   const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"} (${MARKETS[state.fleet.factsOf(star).market].name.toLowerCase()})`].filter(Boolean);
   message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}${chart ? `You're the first to chart it, which earns ${money(chart)}. ` : ""}Hold Shift to cruise. Red dots on the minimap are husks.`);
+  const tough = [...state.units.all].filter((u) => !oddsAgainst(u).won).length;
+  if (tough) message(`Careful: ${tough === state.units.all.size ? "the husks here" : `${tough} of the husks here`} would beat you as you are. Stay out of the red squares around them.`);
   reachGoals();
   render();
 }
@@ -471,7 +473,7 @@ function freeTile(p) {
 // Out of a fight the ship slowly recovers as it flies.
 function mend() {
   const h = state.hero;
-  h.hull = Math.min(h.maxHull, h.hull + h.maxHull * 0.02);
+  h.hull = Math.min(h.maxHull, h.hull + h.maxHull * 0.04);
   h.shield = Math.min(h.maxShield, h.shield + h.maxShield * 0.1);
   h.heat = Math.max(0, h.heat - COOLING);
   h.overheated = false;
@@ -500,11 +502,12 @@ function placeShips() {
 }
 
 const huskSeed = (id) => (state.system.seed + id * 7919) >>> 0;
+const husksDestroyed = () => Object.values(state.progress.cleared).reduce((n, system) => n + Object.keys(system).length, 0);
 const dangerHere = () => dangerAt(state.system.star.x, state.system.star.y);
-// The first few you meet are no tougher than they have to be.
+// They're at their weakest until you've destroyed a few in this galaxy.
 function newHusk(id, pos) {
   const { tier, depth } = dangerHere();
-  return huskUnit(TIER_HULLS[tier - 1], huskMind(shardsFound(), huskSeed(id)), Math.min(depth * 3, state.progress.kills), { x: pos.x, y: pos.y });
+  return huskUnit(TIER_HULLS[tier - 1], huskMind(shardsFound(), huskSeed(id)), Math.min(depth * 3, husksDestroyed() / 4), { x: pos.x, y: pos.y });
 }
 
 function closeSystemShips() {
@@ -523,9 +526,11 @@ const wreckHere = () => state.wrecks.find((w) => w.x === state.player.x && w.y =
 function lookForHusks() {
   if (!state.units || state.fight) return;
   const { hero, units, player } = state;
-  const noticed = [];
+  let noticed = [];
   units.near(player.x, player.y, WAKE_RANGE, (u) => { if (distance(u, player) <= WAKE_RANGE) noticed.push(u); });
   if (!noticed.length) return;
+  // The same ones that Fight wakes: the nearest, and any that are very close.
+  noticed = noticed.sort((a, b) => distance(a, player) - distance(b, player)).filter((u, i) => i === 0 || distance(u, player) <= BUSY_RANGE);
   stopMoving();
   held.clear();
   // A sleeping husk settles on its mind now, for the shards you have.
@@ -539,6 +544,7 @@ function lookForHusks() {
   hero.shield = Math.floor(hero.shield);
   units.add(hero);
   state.fight = new Fight(units, hero);
+  state.warned = false;
   state.fightStatus = state.fight.next() ? "Press Space to follow your mind, or act by hand." : "Your mind has no rule for this yet. Move closer by hand.";
   document.body.classList.add("fighting");
   message(`${noticed.length > 1 ? `${noticed.length} husks wake: drones` : "A husk wakes: a drone"} still running on a dead machine's shards.`);
@@ -584,6 +590,17 @@ function describeTurn(e) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
+// How the open fight would end if you followed the mind from here.
+const oddsNow = () => state.fight && !state.fight.over ? forecast(state.hero, state.fight.foes, state.units.walkable) : null;
+
+// How a fight with a sleeping husk would go: { won, hull }. Kept on the husk until you change.
+function oddsAgainst(u) {
+  const { hero, progress } = state, { rules, otherwise } = progress.mind;
+  const key = `${Math.ceil(hero.hull)}|${Math.floor(hero.shield)}|${hero.maxHull}|${u.maxHull}|${u.mind}|${JSON.stringify([rules, otherwise, hero.weapons])}`;
+  if (u.odds?.key !== key) u.odds = { key, ...forecastAsleep({ ...hero, hull: Math.ceil(hero.hull), shield: Math.floor(hero.shield), heat: 0, program: progress.mind }, u) };
+  return u.odds;
+}
+
 function fightTurn(decision) {
   const { fight, hero } = state;
   if (!fight || panelOpen()) return;
@@ -600,6 +617,12 @@ function fightTurn(decision) {
   state.shots = events.filter((e) => e.decision?.act === "fire" && !e.result.shutdown && e.result.times)
     .map((e) => ({ from: { x: e.unit.x, y: e.unit.y }, to: { x: e.foe.x, y: e.foe.y }, dealt: e.result.dealt, mine: e.unit === hero, at: now }));
   for (const u of foesBefore) if (u.hull <= 0) wreckHusk(u);
+  // Auto hands back the controls once while there's still time to get away.
+  if (state.auto && !fight.over && !state.warned && hero.hull < hero.maxHull * 0.6 && !oddsNow().won) {
+    state.warned = true;
+    setAuto(false);
+    state.fightStatus += " Auto stopped, because you're losing.";
+  }
   if (fight.over === "lost") loseShip();
   else if (fight.over) endFight();
   render();
@@ -611,6 +634,7 @@ function wreckHusk(u) {
   clearedHere()[u.id] = [u.x, u.y, shard];
   state.wrecks.push({ id: u.id, x: u.x, y: u.y, shard });
   progress.kills++;
+  state.fleet.stats.tier = Math.max(state.fleet.stats.tier ?? 0, dangerHere().tier);
   saveProgress(progress);
   message("The husk breaks apart. A shard still glows in its wreck. Fly onto it to salvage it.");
 }
@@ -618,6 +642,7 @@ function wreckHusk(u) {
 function endFight() {
   const { fight, hero, units } = state;
   if (fight.over === "escaped") message("You outrun the husk. It drifts back to sleep.");
+  if (fight.over !== "lost" && hero.hull < hero.maxHull * 0.7) message("Your ship is damaged. It mends as you fly or wait (.), or dock to fix it at once.");
   units.remove(hero);
   // Husks that lost track of you recover while they sleep.
   for (const u of units.all) if (u.hull < u.maxHull || u.heat || u.overheated) Object.assign(u, newHusk(u.id, u));
@@ -636,7 +661,7 @@ function loseShip() {
   const next = fleet.refuge({ x, y }) ?? fleet.awaitBuild();
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const surveyed = Object.values(fleet.known).filter((k) => k === 2).length;
-  const husks = Object.values(progress.cleared).reduce((n, system) => n + Object.keys(system).length, 0);
+  const husks = husksDestroyed();
   fleetChanged();
   lossReport.open(fight.history, {
     name, next: next?.name,
@@ -746,7 +771,7 @@ function waitForNews() {
   // Everyday sales don't count as news, unless that's all there is for a while.
   const quiet = () => !fleet.reports.some((r) => !r.trade) && !(fleet.reports.length && fleet.time - before > NEWS_WAIT);
   while (quiet() && fleet.nextEvent() !== null) fleet.advance(Math.max(0, fleet.nextEvent() - fleet.time));
-  // The same recovery as waiting a day at a time. 50 days is enough to mend everything.
+  // The same recovery as waiting a day at a time. 25 days is enough to mend everything.
   for (let d = Math.min(50, Math.floor((fleet.time - before) / DAY)); d > 0; d--) mend();
   fleetChanged();
 }
@@ -1002,6 +1027,31 @@ function drawStationsLayer(camX, camY, tile, offX, offY) {
 
 const SHOT_MS = 380;
 
+// The square a sleeping husk will notice you in, and how the fight would go.
+function drawReach(u, x, y, tile) {
+  const odds = oddsAgainst(u), share = odds.hull / state.hero.maxHull;
+  const [color, text] = !odds.won ? ["#ff5a4a", "you'd lose"] : share < 0.4 ? ["#ffb040", "close fight"] : ["#7fe08a", "you'd win"];
+  const r = (WAKE_RANGE + 0.5) * tile;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.45;
+  ctx.lineWidth = Math.max(1, state.zoom / 3);
+  ctx.setLineDash([tile * 0.3, tile * 0.5]);
+  ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = 1;
+  if (state.zoom > 2) {
+    ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const w = ctx.measureText(text).width;
+    ctx.fillStyle = "rgba(10, 10, 16, 0.75)";
+    ctx.fillRect(x - w / 2 - 4, y + tile * 0.7, w + 8, 18);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y + tile * 0.7 + 9);
+  }
+  ctx.restore();
+}
+
 // Husks, wrecks and shots, drawn over the map. Only what's on screen is looked up.
 function drawShips(camX, camY, cols, rows, tile, offX, offY) {
   const cx = (x) => offX + (x - camX + 0.5) * tile, cy = (y) => offY + (y - camY + 0.5) * tile;
@@ -1015,10 +1065,11 @@ function drawShips(camX, camY, cols, rows, tile, offX, offY) {
     const at = explorerInSystem(s);
     if (at) put(spritesOf(s.loadout).facings[at.facing], at.x, at.y);
   }
-  state.units.near(camX + cols / 2, camY + rows / 2, Math.max(cols, rows) / 2 + 1, (u) => {
+  state.units.near(camX + cols / 2, camY + rows / 2, Math.max(cols, rows) / 2 + WAKE_RANGE, (u) => {
     if (u === state.hero) return;
     const awake = fight?.foes.includes(u);
     put(awake && !u.overheated ? huskSprites.husk : huskSprites.dark, u.x, u.y);
+    if (!awake) drawReach(u, cx(u.x), cy(u.y), tile);
     if (awake) {
       const w = tile * 0.9;
       ctx.fillStyle = "#05060c";
@@ -1267,7 +1318,7 @@ function updateFightPanel() {
   const k = shown ? [state.turn, fight.foes.length, fight.history.length, auto, state.fightStatus, hero.hull, JSON.stringify(hero.program)].join("|") : null;
   if (k === fightPanelKey) return;
   fightPanelKey = k;
-  fightPanel.update(shown, auto, state.fightStatus);
+  fightPanel.update(shown, auto, state.fightStatus, shown ? oddsNow() : null);
 }
 
 // Inside a system: faint orbit lines, a glow from the star, and a dashed ring at the edge.

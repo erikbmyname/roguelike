@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decide, validMind, roomFor, usedShards, startingMind } from "../src/rules.js";
-import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance } from "../src/combat.js";
+import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance, forecast, forecastAsleep, TIER_HULLS } from "../src/combat.js";
 import { defaultLoadout } from "../src/ships.js";
 import { huskMind, shardFrom, huskPosts } from "../src/husks.js";
 import { StarSystem } from "../src/system.js";
@@ -72,7 +72,9 @@ test("the starting IF alone leaves gaps the player has to fly", () => {
 });
 
 test("a loss names the rule that overheated the ship", () => {
-  const f = play(fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 }));
+  const f = fight(mind([IF("in_range", "fire", 4)], APPROACH), { kills: 6 });
+  Object.assign(f.target, { hull: 500, maxHull: 500, weapons: [{ range: 5, damage: 4 }] });
+  play(f);
   assert.equal(f.over, "lost");
   const { findings } = explainLoss(f.history);
   assert.equal(findings[0].rule, 0);
@@ -134,4 +136,53 @@ test("every system has a husk a short flight from where you arrive", () => {
     assert.ok(d >= 16 && d <= 26, `seed ${seed}: ${d}`);
     for (const p of posts) assert.ok(system.terrainAt(p.x, p.y).walkable);
   }
+});
+
+// Keeps the difficulty honest: with the rules you have early on, a ship of the right class wins
+// comfortably against one husk of its tier and survives two.
+test("a ship of each tier's class beats its husks with simple rules", () => {
+  const simple = mind([IF("in_range", "fire")], APPROACH);
+  for (const hull of TIER_HULLS) for (const husk of ["doubting", "obsessed"]) for (const tough of [0, 3]) {
+    const one = play(fight(simple, { hull, husk, kills: tough }));
+    assert.equal(one.over, "won");
+    assert.ok(one.hero.hull >= one.hero.maxHull * 0.6, `${hull} against ${husk}: ${one.hero.hull} of ${one.hero.maxHull}`);
+    if (tough) continue;
+    const units = new Units(), hero = heroUnit(defaultLoadout(hull), simple, { x: 0, y: 0 });
+    units.add(hero);
+    for (const y of [0, 3]) units.add(huskUnit(hull, husk, 0, { x: 5, y }));
+    const two = new Fight(units, hero);
+    assert.equal(two.foes.length, 2);
+    assert.equal(play(two).over, "won", `${hull} against two`);
+  }
+});
+
+test("a scout can always get away", () => {
+  for (const x of [9, 5, 2]) {
+    const f = fight(startingMind(), { kills: 3, at: { x, y: 0 } });
+    while (!f.over && f.history.length < 40) f.turn({ act: f.hero.heat >= 7 ? "vent" : "retreat", loop: 0 });
+    assert.equal(f.over, "escaped");
+  }
+});
+
+test("the forecast is what really happens, and changes nothing", () => {
+  for (const program of [mind([IF("in_range", "fire")], APPROACH), mind([IF("in_range", "fire", 4)], APPROACH)]) for (const hull of ["scout", "cruiser"]) {
+    const f = fight(program);
+    Object.assign(f.target, huskUnit(hull, "obsessed", 2, { x: 9, y: 0 }), { asleep: false });
+    const before = JSON.stringify([f.hero, f.target]), odds = forecast(f.hero, f.foes, f.units.walkable);
+    assert.equal(JSON.stringify([f.hero, f.target]), before);
+    play(f, 80);
+    assert.equal(odds.won, f.over === "won");
+    assert.equal(odds.hull, Math.ceil(f.hero.hull));
+  }
+  const hero = heroUnit(defaultLoadout("scout"), startingMind(), { x: 40, y: 7 });
+  assert.ok(forecastAsleep(hero, huskUnit("scout", "doubting", 0, { x: 90, y: 90 })).won);
+  assert.equal(forecastAsleep(hero, huskUnit("cruiser", "doubting", 0, { x: 90, y: 90 })).won, false);
+});
+
+test("husks wake one at a time unless you get very close", () => {
+  const units = new Units(), hero = heroUnit(defaultLoadout("scout"), startingMind(), { x: 0, y: 0 });
+  units.add(hero);
+  for (const x of [-9, 8]) units.add(huskUnit("scout", "doubting", 0, { x, y: 0 }));
+  const f = new Fight(units, hero);
+  assert.deepEqual(f.foes.map((u) => u.x), [8]);
 });
