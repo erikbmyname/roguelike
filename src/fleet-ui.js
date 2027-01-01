@@ -1,11 +1,12 @@
 // The fleet screen: what each ship is doing, its program, your stations, and the latest reports.
 // The ships themselves are in fleet.js.
-import { MAX_WEAR, DAY, NAME_LENGTH, hasShards } from "./fleet.js?v=28";
-import { planFor } from "./stations.js?v=28";
-import { HULLS } from "./ships.js?v=28";
-import { el } from "./mind-ui.js?v=28";
-import { programRows, programText, addLineButtons } from "./program-ui.js?v=28";
-import { stationsTab } from "./station-ui.js?v=28";
+import { MAX_WEAR, DAY, NAME_LENGTH, hasShards } from "./fleet.js?v=29";
+import { planFor } from "./stations.js?v=29";
+import { HULLS } from "./ships.js?v=29";
+import { held, cargoText, money } from "./goods.js?v=29";
+import { el } from "./mind-ui.js?v=29";
+import { programRows, programText, addLineButtons } from "./program-ui.js?v=29";
+import { stationsTab } from "./station-ui.js?v=29";
 
 const STORAGE_KEY = "space-roguelike:fleet";
 const FEW_REPORTS = 4;
@@ -35,8 +36,9 @@ function status(fleet, ship) {
     case "piloted": return "you are aboard";
     case "docked": return `docked at ${name(ship)}`;
     case "waiting": return `waiting at ${name(ship)}${ship.until === null ? "" : ", exposed to husks"}`;
-    case "travel": return `flying to ${name(ship.to)}, ${left}`;
+    case "travel": return `${ship.trade ? ship.trade.step === "buy" ? `off to buy ${ship.trade.good}` : `bringing ${ship.trade.good}` : "flying"} to ${name(ship.to)}, ${left}`.replace(/^(off to buy \w+) to/, "$1 at");
     case "survey": return `surveying ${name(ship)}`;
+    case "market": return `${ship.stalled ? "waiting for better prices" : ship.trade?.step === "buy" ? "loading" : "unloading"} at ${name(ship)}`;
     case "repair": return `under repair at ${name(ship)}, ${left}`;
     case "adrift": return `broken down at ${name(ship)}, ${left}`;
   }
@@ -78,12 +80,14 @@ export function createFleetScreen(root, on) {
   function shipDetails(ship, title) {
     const p = ship.program, pool = poolNow(), piloted = ship.phase === "piloted";
     const edit = (fn) => (v) => { fn(v); on.edited(); };
-    const canRecall = ["travel", "survey", "waiting"].includes(ship.phase) && !ship.recalled;
+    const canRecall = ["travel", "survey", "waiting", "market"].includes(ship.phase) && !ship.recalled;
     return el("div.ship-details", {},
       el("div.ship-facts", {}, nameField(ship, title),
         el("span.narrow-only", {}, status(fleet, ship)),
         el("span", {}, `${HULLS[ship.loadout.hull].name}${ship.name === ship.base ? "" : `, ${ship.base} design`}`),
         el("span", {}, `Hull ${ship.hull}/${ship.maxHull}`), el("span", {}, `Wear ${ship.wear}/${MAX_WEAR}`),
+        el("span", {}, `Hold ${held(ship.cargo)}/${fleet.hold(ship)}${held(ship.cargo) ? ` (${cargoText(ship.cargo)})` : ""}`),
+        ship.earned ? el("span", {}, `Earned ${money(ship.earned)}`) : null,
         canRecall ? el("div.fight-buttons", {}, el("button", { title: "Bring it back to the nearest dock", onclick: () => on.recall(ship) }, "Recall")) : null),
       piloted ? el("p", {}, "What it does when you jump to another ship. IF lines are checked first, from the top. Then the order runs: once, or over and over with a LOOP. ELSE is for when nothing else applies.") : null,
       piloted ? programRows(p, { pool, edit }) : programText(p, fleet.isIdle(ship) ? null : ship.line),
@@ -118,7 +122,7 @@ export function createFleetScreen(root, on) {
 
   function render() {
     root.replaceChildren(el("div.yard-panel.mind-panel", { role: "dialog", ariaLabel: "Fleet" },
-      el("h2", {}, `Fleet, day ${Math.floor(fleet.time / DAY)}`),
+      el("h2", {}, `Fleet, day ${Math.floor(fleet.time / DAY)}`, el("span.ship-status", {}, `  ${money(fleet.credits)}`)),
       el("div.tabs", {}, ...[["ships", `Ships (${fleet.ships.length})`], ["stations", `Stations (${fleet.stations.length})`]].map(([id, text]) =>
         el(`button${tab === id ? ".on" : ""}`, { onclick: () => { tab = id; render(); } }, text))),
       ...(tab === "stations" ? stationsTab(fleet, poolNow(), on) : [

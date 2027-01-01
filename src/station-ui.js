@@ -1,11 +1,12 @@
 // The Stations tab of the fleet screen: what each station is doing, its program, and the ship
 // designs it stores. The stations themselves are in stations.js and fleet.js.
-import { DAY, usedByProgram } from "./fleet.js?v=28";
-import { roomFor } from "./rules.js?v=28";
-import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designOf } from "./stations.js?v=28";
-import { HULLS, shipStats } from "./ships.js?v=28";
-import { el, select, bar } from "./mind-ui.js?v=28";
-import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=28";
+import { DAY, usedByProgram } from "./fleet.js?v=29";
+import { roomFor } from "./rules.js?v=29";
+import { STATION_CONDITIONS, SERVICES, MAX_COUNT, buildDays, designPrice, designOf } from "./stations.js?v=29";
+import { money } from "./goods.js?v=29";
+import { HULLS, shipStats } from "./ships.js?v=29";
+import { el, select, bar } from "./mind-ui.js?v=29";
+import { options, ruleTools, removeButton, programRows, addLineButtons, addText } from "./program-ui.js?v=29";
 
 const openDesigns = new Set(); // "station|design", the ones whose rules are showing
 
@@ -13,7 +14,7 @@ export function stationsTab(fleet, pool, on) {
   const here = fleet.pilot && fleet.stationAt(fleet.pilot);
   return [
     el("p", {}, "A station builds ships from the designs it stores, one job at a time. IF lines are checked first, from the top, for as long as they're there. The order runs once when you tell it to, or over and over with a LOOP. ELSE is for when nothing else applies."),
-    el("p", {}, `Berths: ${fleet.berthsUsed()} of ${fleet.berths()} used. Each station has 4, and docking at another one makes it yours.`),
+    el("p", {}, `Berths: ${fleet.berthsUsed()} of ${fleet.berths()} used. Each station gives you 4. Dock at another one to charter it. Ships are paid for when building starts, and you have ${money(fleet.credits)}.`),
     ...[...fleet.stations].sort((a, b) => (b === here) - (a === here)).map((s) => stationCard(fleet, s, pool, on, s === here)),
   ];
 }
@@ -26,12 +27,13 @@ function stationCard(fleet, station, pool, on, here) {
   const act = (line) => select(options(SERVICES), line.act, edit((v) => { line.act = v; }), "Service");
   const cls = (line) => (job?.line === line ? ".running" : "");
 
+  const price = designPrice(designOf(station, p.order.design)), affordable = price <= fleet.credits, full = fleet.berthsUsed() >= fleet.berths();
   const rows = p.rules.map((r, i) => {
     const c = STATION_CONDITIONS[r.when];
     return el(`div.mind-row${cls(i)}`, {},
       el("span.mind-num", {}, String(i + 1)), el("b.shard-if", {}, "IF"),
       select(options(STATION_CONDITIONS), r.when, edit((v) => { r.when = v; }), "Condition"),
-      c.count ? select(Array.from({ length: MAX_COUNT }, (_, n) => [String(n + 1), String(n + 1)]), String(r.n), edit((v) => { r.n = Number(v); }), "How many") : null,
+      c.count ? select(Array.from({ length: MAX_COUNT }, (_, n) => [String(n + 1), `${n + 1}${c.unit ?? ""}`]), String(r.n), edit((v) => { r.n = Number(v); }), "How many") : null,
       c.design ? design(r) : null,
       el("b", {}, "THEN"), act(r), !c.design && SERVICES[r.act].design ? design(r) : null,
       ruleTools(p.rules, i, edit));
@@ -42,15 +44,14 @@ function stationCard(fleet, station, pool, on, here) {
     : room.loop > 0 ? el("button.add-loop", { title: "Keep doing this until the berths are full.", onclick: edit(() => { order.loop = true; }) }, "+ LOOP") : null,
     act(order), SERVICES[order.act].design ? design(order) : null,
     order.loop ? null : el("span.mind-tools", {}, el("button.go", {
-      disabled: station.armed || (!job && !SERVICES[order.act].possible(fleet, station, order)),
-      title: "Do this once. It needs no LOOP.", onclick: () => on.order(station),
-    }, station.armed ? "Queued" : "Do it once"))));
+      disabled: station.armed || (!job && !affordable) || full,
+      title: affordable ? "Do this once. It needs no LOOP." : "You can't afford it yet", onclick: () => on.order(station),
+    }, station.armed ? "Queued" : `Do it once, ${money(price)}`))));
   if (otherwise) rows.push(el(`div.mind-row${cls("else")}`, {}, el("span.mind-num", {}, ""), el("b.shard-else", {}, "ELSE"), act(otherwise), SERVICES[otherwise.act].design ? design(otherwise) : null,
     el("span.mind-tools", {}, removeButton(edit(() => { p.otherwise = null; })))));
 
   const days = job ? Math.max(1, Math.ceil((job.until - fleet.time) / DAY)) : 0;
   const status = job ? `${SERVICES[job.act].status(job)}, ${days} day${days === 1 ? "" : "s"} left` : "idle";
-  const full = fleet.berthsUsed() >= fleet.berths();
   const docked = fleet.ships.filter((s) => fleet.canScan(station, s));
   const first = designs[0].name;
   return el(`div.ship-card${here ? ".piloted" : ""}`, {},
@@ -75,7 +76,7 @@ function designCard(station, d, pool, edit) {
   const uses = [...program.rules, program.order, program.otherwise].filter((l) => l?.design === d.name && (SERVICES[l.act].design || STATION_CONDITIONS[l.when]?.design)).length;
   return el("div.design", {},
     el("div.mind-row", {},
-      el("b", {}, d.name), el("span", {}, `${HULLS[d.loadout.hull].name}, ${stats.damage} firepower, ${buildDays(d)} days`),
+      el("b", {}, d.name), el("span", {}, `${HULLS[d.loadout.hull].name}, ${stats.damage} firepower, hold ${stats.cargo}, ${money(designPrice(d))}, ${buildDays(d)} days`),
       el("span.mind-tools", {},
         select([["out", "then send it out"], ["dock", "then keep it docked"]], d.launch ? "out" : "dock", edit((v) => { d.launch = v === "out"; }), "When it is built"),
         el("button", { onclick: edit(() => { open ? openDesigns.delete(key) : openDesigns.add(key); }) }, open ? "Hide rules" : "Edit rules"),

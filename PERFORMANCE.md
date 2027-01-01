@@ -65,3 +65,8 @@ Measured in Node, every ship awake with 10 rules plus an ELSE, one full turn for
 
 Ships that fly themselves are handled only when their next event is due, never per frame or per
 tile. Measured in Node: 200 explorers took 0.12 ms per game day on average, and 2.3 ms at worst.
+
+## Trading ships (Build 29)
+
+Measured in Node: 200 trading ships that know 184 markets took 1.1 ms per game day on average. Choosing a route compares the
+14 nearest markets, and markets have no events of their own. A star map frame stayed at about 0.5 ms.

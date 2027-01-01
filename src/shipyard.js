@@ -1,25 +1,8 @@
 // The shipyard: a panel over the game where you pick a hull and a module for every hardpoint,
-// with a live preview in all 8 facings and the ship's stats. Each ship's loadout is saved with
-// the fleet. Your first ship's is also saved here, so you start the next galaxy in it.
-import { HULLS, MODULES, modulesFor, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=28";
-
-const STORAGE_KEY = "space-roguelike:ship";
-
-export function loadLoadout() {
-  try {
-    return validLoadout(JSON.parse(localStorage.getItem(STORAGE_KEY)));
-  } catch {
-    return defaultLoadout("scout");
-  }
-}
-
-export function saveLoadout(loadout) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(loadout));
-  } catch {
-    // Private browsing or storage full: the ship still works, it just won't be remembered.
-  }
-}
+// with a live preview in all 8 facings and the ship's stats. Parts are bought at a
+// station. Anywhere else it's for planning. Each ship's loadout is saved with the fleet.
+import { HULLS, MODULES, modulesFor, modulePrice, refitPrice, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=29";
+import { money } from "./goods.js?v=29";
 
 const STAT_LABELS = [
   ["mass", "Mass", "t"],
@@ -32,10 +15,12 @@ const STAT_LABELS = [
   ["cargo", "Cargo", "t"],
 ];
 
-// open(current, onSave): shows the panel. onSave(loadout) is called when the player applies it.
+// open(current, { docked, credits, held }, onSave): shows the panel. `held` is the cargo that has to fit.
+// onSave(loadout, price) is called when the player applies it.
 export function createShipyard(root) {
   let working = null;
   let onSave = null;
+  let original = null, terms = null, onClose = null;
 
   root.innerHTML = `
     <div class="yard-panel" role="dialog" aria-label="Shipyard">
@@ -52,9 +37,10 @@ export function createShipyard(root) {
           <table class="yard-stats"></table>
         </div>
       </div>
+      <p class="yard-price"></p>
       <div class="yard-buttons">
         <button class="yard-cancel">Cancel (Esc)</button>
-        <button class="yard-apply">Launch with this ship</button>
+        <button class="yard-apply"></button>
       </div>
     </div>`;
   const $ = (sel) => root.querySelector(sel);
@@ -62,7 +48,7 @@ export function createShipyard(root) {
   for (const [id, h] of Object.entries(HULLS)) {
     const o = document.createElement("option");
     o.value = id;
-    o.textContent = `${h.name} (${h.hardpoints.length} hardpoints)`;
+    o.textContent = `${h.name}, ${money(h.price)} (${h.hardpoints.length} hardpoints)`;
     hullSelect.append(o);
   }
 
@@ -86,7 +72,7 @@ export function createShipyard(root) {
       for (const [id, m] of modulesFor(hp)) {
         const o = document.createElement("option");
         o.value = id;
-        o.textContent = m.name;
+        o.textContent = `${m.name}, ${money(modulePrice(id) * (hp.pair ? 2 : 1))}`;
         sel.append(o);
       }
       sel.value = working.modules[hp.id] ?? "";
@@ -119,6 +105,16 @@ export function createShipyard(root) {
 
     const stats = shipStats(working);
     $(".yard-stats").innerHTML = STAT_LABELS.map(([k, name, unit]) => `<tr><th>${name}</th><td>${stats[k]} ${unit}</td></tr>`).join("");
+
+    const price = refitPrice(original, working), same = price === 0 && JSON.stringify(original.modules) === JSON.stringify(working.modules) && original.hull === working.hull;
+    const why = same ? "" : !terms.docked ? "You can plan here, but parts are only sold at stations. Dock at one to buy."
+      : terms.held > stats.cargo ? `Your cargo (${terms.held}) won't fit in a hold of ${stats.cargo}. Sell some first.`
+      : price > terms.credits ? `That's ${money(price - terms.credits)} more than you have.` : "";
+    $(".yard-price").textContent = `${price < 0 ? `You get ${money(-price)} back` : same ? "No changes to pay for" : `This refit costs ${money(price)}`}. You have ${money(terms.credits)}. ${why || "Old parts are taken back at half price."}`;
+    $(".yard-price").classList.toggle("no", !!why);
+    const apply = $(".yard-apply");
+    apply.disabled = !!why;
+    apply.textContent = same ? "Done" : price > 0 ? `Buy for ${money(price)}` : "Refit";
   }
 
   hullSelect.addEventListener("change", () => {
@@ -127,12 +123,13 @@ export function createShipyard(root) {
     refresh();
   });
   $(".yard-name").addEventListener("input", (e) => (working.name = e.target.value.slice(0, 24)));
-  const close = () => (root.hidden = true);
+  const close = () => { root.hidden = true; onClose?.(); };
   $(".yard-cancel").addEventListener("click", close);
   $(".yard-apply").addEventListener("click", () => {
-    const final = validLoadout(working);
-    close();
-    onSave?.(final);
+    const final = validLoadout(working), price = refitPrice(original, final);
+    root.hidden = true;
+    onSave?.(final, price);
+    onClose?.();
   });
   // Keys typed in the panel shouldn't fly the ship.
   root.addEventListener("keydown", (e) => {
@@ -141,8 +138,11 @@ export function createShipyard(root) {
   });
 
   return {
-    open(current, save) {
+    open(current, where, save, closed) {
+      onClose = closed;
       working = JSON.parse(JSON.stringify(current));
+      original = current;
+      terms = where;
       onSave = save;
       root.hidden = false;
       refresh();

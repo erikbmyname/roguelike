@@ -18,7 +18,7 @@ html, body {
   border-radius: 4px;
   pointer-events: none;
 }
-#hud { top: 8px; left: 8px; white-space: pre; }
+#hud { top: 8px; left: 8px; white-space: pre-wrap; max-width: calc(100vw - 236px); box-sizing: border-box; }
 #log { bottom: 44px; left: 8px; max-width: 60ch; }
 #log div:first-child { color: #fff; }
 #log div:not(:first-child) { opacity: 0.6; }
@@ -144,7 +144,7 @@ html, body {
 .yard-buttons .yard-apply { background: #2f8f4e; }
 
 /* Ship minds and combat */
-#mind, #report, #fleet {
+#mind, #report, #fleet, #dock {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
@@ -154,7 +154,7 @@ html, body {
   justify-content: center;
 }
 #report { z-index: 49; }
-#mind[hidden], #report[hidden], #fleet[hidden], #fight[hidden] { display: none; }
+#mind[hidden], #report[hidden], #fleet[hidden], #dock[hidden], #fight[hidden] { display: none; }
 .shard-if { color: #5ad1ff; }
 .shard-else { color: #c890ff; }
 .shard-loop { color: #ff9a3a; }
@@ -286,3 +286,36 @@ html, body {
 .design { margin-bottom: 6px; }
 .design-rules { border-left: 3px solid #3a4060; margin: 6px 0 10px; padding-left: 10px; }
 .design-rules p { margin: 0 0 8px; }
+
+/* The station screen */
+.dock-facts { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.table-wrap { overflow-x: auto; margin-top: 10px; }
+.market { border-collapse: collapse; width: 100%; font-size: 13px; }
+.market th { text-align: left; font-weight: normal; opacity: 0.7; }
+.market th, .market td { padding: 4px 12px 4px 0; white-space: nowrap; }
+.market tr + tr { border-top: 1px solid #22263a; }
+.market .num { text-align: right; }
+.market .swatch { display: inline-block; }
+.market .fight-buttons { margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
+.market .fight-buttons button { padding: 2px 8px; }
+.market .held { background: #1c2030; }
+.role { font-size: 12px; opacity: 0.7; }
+.role.makes, .gain { color: #7fe08a; }
+.role.wants { color: #ffc46a; }
+.dock-buttons button:first-child { margin-right: auto; }
+.yard-buttons button:disabled { opacity: 0.4; cursor: default; }
+.yard-price { margin: 10px 0 0; }
+.yard-price.no { color: #ff9a8a; }
+#help #new-world.sure { background: #b03a3a; }
+
+@media (max-width: 640px) {
+  #hud { font-size: 11px; max-width: calc(100vw - 136px); padding: 4px 6px; }
+  #minimap { width: 108px; height: 108px; }
+  #layers, #open-layers { top: 128px; }
+  .mind-panel, .yard-panel { padding: 10px; }
+  .keys, #log div:nth-child(n + 3) { display: none; }
+  #log { bottom: 176px; font-size: 12px; }
+  #actions { bottom: 74px; }
+  .role { display: none; }
+  .market th, .market td { padding-right: 9px; }
+}

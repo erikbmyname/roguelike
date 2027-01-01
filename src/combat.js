@@ -4,8 +4,8 @@
 // A unit is { side, x, y, hull, shield, heat, range, speed, weapons, program, ... }. Each turn
 // it takes one decision, from its program (see rules.js) or from the player. `Units` keeps
 // ships in a coarse grid so looking for a target only checks nearby cells, never every ship.
-import { decide, lineText, lineName, LOW } from "./rules.js?v=28";
-import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=28";
+import { decide, lineText, lineName, LOW } from "./rules.js?v=29";
+import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=29";
 
 export const MAX_HEAT = 10;
 export const COOLING = 2; // heat lost at the end of every turn
@@ -98,20 +98,22 @@ export function heroUnit(loadout, program, pos) {
   });
 }
 
-// Husks are built to match your hull class, not your exact fit: better modules still help.
-// They toughen up as you destroy more of them.
+// Husks are built like the hull that suits their part of the galaxy (see dangerAt in region.js),
+// whatever you fly.
+export const TIER_HULLS = ["scout", "corvette", "frigate", "cruiser"];
 export const HUSK_MINDS = {
   doubting: { rules: [{ when: "in_range", act: "fire", loop: 0 }], otherwise: { act: "approach", loop: 0 } },
   obsessed: { rules: [{ when: "in_range", act: "fire", loop: 2 }], otherwise: { act: "approach", loop: 0 } },
 };
 
-export function huskUnit(hullId, mind, kills, pos) {
+// tough: 0 to 6, each worth 10% more hull.
+export function huskUnit(hullId, mind, tough, pos) {
   const ref = shipStats(defaultLoadout(hullId));
   return unit({
     side: "husk", name: "Husk", asleep: true, ...pos, mind, program: HUSK_MINDS[mind],
     weapons: [{ range: 5, damage: Math.max(1, Math.round((20 + ref.armor + ref.shield) / 8)) }],
     range: 5, speed: 2,
-    hull: Math.round(ref.damage * 5 * (1 + 0.1 * Math.min(kills, 6))), shield: 0,
+    hull: Math.round(ref.damage * 5 * (1 + 0.1 * Math.min(tough, 6))), shield: 0,
   });
 }
 

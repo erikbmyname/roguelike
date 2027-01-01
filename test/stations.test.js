@@ -14,6 +14,7 @@ const paths = (f) => f.ships.filter((s) => s.base === "Pathfinder");
 // A new game whose home port runs `program`. `ship` is the program in its Pathfinder design.
 function start({ seed = 5, program = {}, ship = {}, pool = RICH } = {}) {
   const fleet = new Fleet(seed, { pool }), [station] = fleet.stations;
+  fleet.credits = 1e9;
   Object.assign(station.program, program);
   station.designs[0].program = { ...newProgram(), ...ship };
   return { fleet, station };
@@ -22,7 +23,7 @@ const kill = (fleet, ship) => fleet.lose(ship, `${ship.name} was lost.`);
 
 test("home port knows your first ships and does nothing by itself", () => {
   const { fleet, station } = start();
-  assert.deepEqual(station.designs.map((d) => d.name), ["Pathfinder", "Wanderer"]);
+  assert.deepEqual(station.designs.map((d) => d.name), ["Pathfinder", "Wanderer", "Packrat"]);
   fleet.advance(200 * DAY);
   assert.equal(fleet.ships.length, 2);
   kill(fleet, fleet.ships[0]);
@@ -75,7 +76,7 @@ test("LOOP fills the berths and stops, and a second station adds more", () => {
   const other = fleet.starsNear(fleet.home, 100).find((s) => (s.x !== fleet.home.x || s.y !== fleet.home.y) && fleet.factsOf(s).stations);
   const claimed = fleet.claim(other);
   assert.equal(fleet.claim(other), claimed);
-  assert.equal(claimed.designs.length, 2);
+  assert.equal(claimed.designs.length, 3);
   fleet.advance(1000 * DAY);
   assert.equal(fleet.ships.length, 2 * BERTHS);
 });
@@ -191,6 +192,7 @@ test("losing your last ship isn't the end while a station is building one", () =
   assert.ok(fleet.jump(next));
   assert.equal(fleet.pilot, next);
   const none = start().fleet;
+  none.credits = 0;
   kill(none, none.ships[0]);
   none.losePilot();
   assert.ok(none.over);
@@ -205,9 +207,9 @@ test("a docked ship can be stored as a design", () => {
   fleet.refit(ship, { ...defaultLoadout("frigate"), name: "Hammer" });
   ship.program.rules.push({ when: "hull_low", act: "dock" });
   fleet.scan(station, ship);
-  assert.equal(station.designs.length, 3);
+  assert.equal(station.designs.length, 4);
   ship.program.rules.length = 0; // the design keeps its own copy
-  assert.equal(station.designs[2].program.rules.length, 1);
+  assert.equal(station.designs[3].program.rules.length, 1);
   station.program.order.design = "Hammer";
   station.armed = true;
   fleet.advance(61 * DAY);

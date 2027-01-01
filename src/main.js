@@ -1,20 +1,23 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=28";
-import { StarSystem } from "./system.js?v=28";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion } from "./region.js?v=28";
-import { paintBody } from "./bodies.js?v=28";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=28";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=28";
-import { hashString } from "./rng.js?v=28";
-import { BUILD } from "./build.js?v=28";
-import { composeShip, shipStats, HULLS, SHIP_DETAIL } from "./ships.js?v=28";
-import { createShipyard, loadLoadout, saveLoadout } from "./shipyard.js?v=28";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=28";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING } from "./combat.js?v=28";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=28";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=28";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=28";
-import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=28";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=28";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=29";
+import { StarSystem } from "./system.js?v=29";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion, dangerAt, TIER_NAMES } from "./region.js?v=29";
+import { paintBody } from "./bodies.js?v=29";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=29";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=29";
+import { hashString } from "./rng.js?v=29";
+import { BUILD } from "./build.js?v=29";
+import { composeShip, shipStats, defaultLoadout, HULLS, SHIP_DETAIL } from "./ships.js?v=29";
+import { createShipyard } from "./shipyard.js?v=29";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=29";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING, TIER_HULLS } from "./combat.js?v=29";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=29";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=29";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=29";
+import { GOODS, MARKETS, held as heldCargo, money } from "./goods.js?v=29";
+import { nextGoal, checkGoals } from "./goals.js?v=29";
+import { createDockScreen } from "./dock-ui.js?v=29";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=29";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=29";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -49,7 +52,6 @@ const fleetScreen = createFleetScreen(document.getElementById("fleet"), {
   rename: (ship, name) => {
     state.fleet.rename(ship, name);
     if (ship.phase === "piloted") state.hero.name = ship.name;
-    if (ship.flagship) saveLoadout(ship.loadout); // you start the next galaxy in it
     saveShips();
     render();
   },
@@ -62,7 +64,14 @@ const fleetScreen = createFleetScreen(document.getElementById("fleet"), {
   closed: () => render(),
 });
 const layerWindow = createLayerWindow(document.getElementById("layers"), { toggle: (id) => toggleLayer(id), changed: () => render() });
-const panelOpen = () => shipyard.isOpen || mindEditor.isOpen || lossReport.isOpen || fleetScreen.isOpen;
+const dockScreen = createDockScreen(document.getElementById("dock"), {
+  trade: (good, n) => trade(good, n),
+  charter: () => charter(),
+  shipyard: () => { dockScreen.hide(); openShipyard(() => dock()); },
+  stations: () => { dockScreen.hide(); openFleet("stations"); },
+  closed: () => render(),
+});
+const panelOpen = () => dockScreen.isOpen || shipyard.isOpen || mindEditor.isOpen || lossReport.isOpen || fleetScreen.isOpen;
 
 const state = {
   loadout: null, // hull + modules of the ship you're flying, see ships.js
@@ -88,6 +97,7 @@ const state = {
   fight: null,
   auto: false, // the mind keeps flying by itself
   turn: 0,
+  debug: false, // show technical numbers in the top bar
   zoom: 4, // screen pixels per sprite pixel
   showMinimap: true,
   layers: loadLayers(), // what the maps show on top, see layers.js
@@ -113,7 +123,8 @@ function newWorld(seedText) {
   // Shards carry over between galaxies, like the ship. What's been cleared doesn't.
   if (state.progress.seed !== seed) Object.assign(state.progress, { seed, cleared: {} });
   const { progress } = state;
-  state.fleet = new Fleet(seed, { saved: loadFleet(), flagship: loadLoadout(), cleared: () => progress.cleared, pool: progress.mind.shards });
+  const saved = loadFleet();
+  state.fleet = new Fleet(seed, { saved, flagship: defaultLoadout("scout"), cleared: () => progress.cleared, pool: progress.mind.shards });
   if (!state.fleet.pilot) {
     // The page was closed between losing a ship and waking up in the next one.
     const next = state.fleet.refuge(state.galaxy.spawn) ?? state.fleet.awaitBuild();
@@ -125,6 +136,8 @@ function newWorld(seedText) {
   state.player = { x, y };
   takeHelm();
   state.turn = 0;
+  // A run from before there were goals: what it has already done counts, but isn't paid for.
+  if (state.fleet.time && !saved?.goals) checkGoals(state, false);
   const url = new URL(location.href);
   url.searchParams.set("seed", seedText);
   history.replaceState(null, "", url);
@@ -179,29 +192,50 @@ function currentAction() {
   return null;
 }
 
-// Docking makes the station yours and opens its screen.
+// Docking patches up your ship and opens the station's market.
 function dock() {
-  const { fleet, system } = state;
-  if (!fleet.stationAt(system.star)) {
-    const { name } = fleet.claim(system.star);
-    message(`${name} is yours now. It stores your home port's ship designs and can build from them.`);
-    fleetChanged();
+  stopMoving();
+  held.clear();
+  const { fleet, system, hero } = state;
+  const worn = hero.hull < hero.maxHull || fleet.pilot.wear > 0;
+  Object.assign(hero, { hull: hero.maxHull, shield: hero.maxShield, heat: 0 });
+  fleet.pilot.wear = 0;
+  saveShips();
+  dockScreen.open(fleet, fleet.market(system.star), worn ? "The dock crew patches up your ship while you look around." : null);
+  render();
+}
+
+// Buys n of a good at the station you're docked at, or sells if n is negative.
+function trade(good, n) {
+  const { fleet, system } = state, market = fleet.market(system.star), ship = fleet.pilot, { name } = GOODS[good];
+  if (n > 0) message(`You buy ${n} ${name.toLowerCase()} for ${money(fleet.buy(ship, market, good, n))}.`);
+  else {
+    const { income, profit } = fleet.sell(ship, market, good, -n);
+    message(`You sell ${-n} ${name.toLowerCase()} for ${money(income)}${profit < income ? `, ${profit < 0 ? `a loss of ${money(-profit)}` : `${money(profit)} profit`}` : ""}.`);
   }
-  openFleet("stations");
+  fleetChanged();
+}
+
+function charter() {
+  const station = state.fleet.charter(state.system.star);
+  if (!station) return;
+  message(`${station.name} is yours now. It stores your home port's ship designs and can build from them.`);
+  fleetChanged();
 }
 
 function enterSystem(star) {
   stopMoving();
   state.galaxyPos = { ...state.player };
-  state.fleet.visit(star);
+  const chart = state.fleet.visit(star);
   star.nebula = nebulaAround(state.galaxy.seed, star.x, star.y);
   openSystem(new StarSystem(star));
   const bodies = state.system.bodies;
   const n = bodies.filter((b) => b.kind.enter === "land" && b.kind !== TERRAIN.MOON).length;
   const moons = bodies.filter((b) => b.kind === TERRAIN.MOON).length;
   const stations = bodies.filter((b) => b.kind === TERRAIN.STATION).length;
-  const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"}`].filter(Boolean);
-  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}Hold Shift to cruise. Red dots on the minimap are husks.`);
+  const extras = [moons && `${moons} moon${moons === 1 ? "" : "s"}`, stations && `${stations} station${stations === 1 ? "" : "s"} (${MARKETS[state.fleet.factsOf(star).market].name.toLowerCase()})`].filter(Boolean);
+  message(`You enter the ${star.name} system: a ${describeStar(star)} with ${n} planet${n === 1 ? "" : "s"}${extras.length ? ", " + extras.join(" and ") : ""}. ${star.nebula ? `It lies ${star.nebula.coverage > 0.6 ? "deep inside" : "at the edge of"} the ${TERRAIN_BY_ID[star.nebula.id].name.toLowerCase()}. ` : ""}${chart ? `You're the first to chart it, which earns ${money(chart)}. ` : ""}Hold Shift to cruise. Red dots on the minimap are husks.`);
+  reachGoals();
   render();
 }
 
@@ -289,6 +323,7 @@ function tryMove(dx, dy, quiet = false) {
     if (!quiet) {
       if (t === TERRAIN.STAR) message("Your hull alarms blare. Flying into a star would be fatal.");
       else if (t === TERRAIN.SYSTEM_EDGE) message(`This is the edge of the ${state.system.name} system. Press Esc to return to the star map.`);
+      else if (t === TERRAIN.ASTEROID) mine(nx, ny);
       else message(`An ${t.name.toLowerCase()} blocks your way.`);
     }
     return false;
@@ -302,6 +337,19 @@ function tryMove(dx, dy, quiet = false) {
   announce(before, t);
   lookForHusks();
   return true;
+}
+
+const ROCK_TICKS = 5, ROCK_YIELD = 2;
+
+// Flying into an asteroid chips it apart for ore, or for ice in the sparse outer belts.
+function mine(x, y) {
+  const { fleet, system } = state, ship = fleet.pilot, n = Math.min(ROCK_YIELD, fleet.room(ship));
+  if (!n) return message("An asteroid blocks your way, and your hold is too full to mine it.");
+  const good = system.belts.find((b) => Math.abs(Math.hypot(x + 0.5, y + 0.5) - b.r) <= b.w)?.sparse ? "ice" : "ore";
+  ship.cargo[good] = (ship.cargo[good] ?? 0) + n;
+  system.setTerrain(x, y, TERRAIN.DUST);
+  passTime(ROCK_TICKS);
+  message(`You break up the asteroid for ${n} ${good}. Hold ${heldCargo(ship.cargo)} of ${fleet.hold(ship)}.`);
 }
 
 // Messages for flying over something new.
@@ -452,7 +500,12 @@ function placeShips() {
 }
 
 const huskSeed = (id) => (state.system.seed + id * 7919) >>> 0;
-const newHusk = (id, pos) => huskUnit(state.loadout.hull, huskMind(shardsFound(), huskSeed(id)), state.progress.kills, { x: pos.x, y: pos.y });
+const dangerHere = () => dangerAt(state.system.star.x, state.system.star.y);
+// The first few you meet are no tougher than they have to be.
+function newHusk(id, pos) {
+  const { tier, depth } = dangerHere();
+  return huskUnit(TIER_HULLS[tier - 1], huskMind(shardsFound(), huskSeed(id)), Math.min(depth * 3, state.progress.kills), { x: pos.x, y: pos.y });
+}
 
 function closeSystemShips() {
   setAuto(false);
@@ -475,7 +528,7 @@ function lookForHusks() {
   if (!noticed.length) return;
   stopMoving();
   held.clear();
-  // A sleeping husk settles on its mind and strength now, for the shards and hull you have.
+  // A sleeping husk settles on its mind now, for the shards you have.
   for (const u of noticed) {
     const { seen, mind } = u;
     Object.assign(u, newHusk(u.id, u));
@@ -598,6 +651,8 @@ function loseShip() {
   });
 }
 
+const RELICS = [2, 4, 8, 16]; // in a wreck, by danger tier
+
 function salvage(wreck) {
   stopMoving();
   held.clear();
@@ -606,8 +661,12 @@ function salvage(wreck) {
   const { mind } = state.progress;
   mind.shards[wreck.shard]++;
   saveProgress(state.progress);
-  const s = SHARDS[wreck.shard];
-  message(`You salvage ${s.a}: ${s.word}. All your ships and stations can use it.`);
+  const s = SHARDS[wreck.shard], { fleet } = state, ship = fleet.pilot;
+  const found = RELICS[dangerHere().tier - 1], took = Math.min(found, fleet.room(ship));
+  if (took) ship.cargo.relics = (ship.cargo.relics ?? 0) + took;
+  const relics = `${took ? `${took} relics to sell` : "no room for relics"}${took && took < found ? ` (${found - took} more didn't fit)` : ""}`;
+  message(`You salvage ${s.a}: ${s.word}, and ${relics}. All your ships and stations can use the shard.`);
+  fleetChanged();
   openMind(`You salvaged ${s.a}. ${s.word}: ${s.gives[0].toLowerCase()}${s.gives.slice(1)}`);
   render();
 }
@@ -626,6 +685,7 @@ function openMind(note = null) {
     }
     state.progress.mind = mind;
     state.hero.program = mind;
+    reachGoals();
     saveProgress(state.progress);
     render();
   }, { message: note, closed: render });
@@ -645,8 +705,15 @@ function spritesOf(loadout) {
 function fleetChanged() {
   saveShips();
   tellNews();
+  reachGoals();
   fleetScreen.refresh();
+  dockScreen.refresh();
   render();
+}
+
+// Pays for the goals you've just met.
+function reachGoals() {
+  for (const g of checkGoals(state)) message(`Goal met: ${g.text.split(". ")[0]}. You earn ${money(g.reward)}.`);
 }
 
 function passTime(ticks) {
@@ -670,12 +737,15 @@ function waitHere() {
 }
 
 // Lets time pass until another ship reports something, or your jump recharges.
+const NEWS_WAIT = 60 * DAY;
 function waitForNews() {
   const { fleet } = state;
   if (state.fight) return;
   const before = fleet.time;
   fleet.think();
-  while (!fleet.reports.length && fleet.nextEvent() !== null) fleet.advance(Math.max(0, fleet.nextEvent() - fleet.time));
+  // Everyday sales don't count as news, unless that's all there is for a while.
+  const quiet = () => !fleet.reports.some((r) => !r.trade) && !(fleet.reports.length && fleet.time - before > NEWS_WAIT);
+  while (quiet() && fleet.nextEvent() !== null) fleet.advance(Math.max(0, fleet.nextEvent() - fleet.time));
   // The same recovery as waiting a day at a time. 50 days is enough to mend everything.
   for (let d = Math.min(50, Math.floor((fleet.time - before) / DAY)); d > 0; d--) mend();
   fleetChanged();
@@ -699,7 +769,7 @@ function explorerInSystem(ship, system = state.system) {
   if (ship.at) return { ...ship.at, facing: 2 };
   const { spawn } = system;
   if (ship.phase !== "survey") {
-    const dock = fleet.canRefit(ship) && system.bodies.find((b) => b.kind === TERRAIN.STATION);
+    const dock = (fleet.canRefit(ship) || ship.phase === "market") && system.bodies.find((b) => b.kind === TERRAIN.STATION);
     return dock ? { x: dock.cx - 0.5, y: dock.cy - dock.r - 1, facing: 0 } : { x: spawn.x + 2, y: spawn.y - 3, facing: 2 };
   }
   const stops = [spawn, ...system.bodies.filter((b) => b.kind.enter === "land" && !b.parent).map((b) => ({ x: b.cx, y: b.cy - b.r - 2 })), spawn];
@@ -737,6 +807,34 @@ function drawKnownStars(camX, camY, cols, rows, tile, offX, offY) {
       }
     }
   }
+}
+
+// The "Markets" layer: what each station you know makes, over its star. The squares have the
+// colours of the goods. The names only fit when zoomed in.
+function drawMarketsLayer(camX, camY, cols, rows, tile, offX, offY) {
+  ctx.save();
+  ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const up = state.layers.ships ? 32 : 12; // clear of the ships' names
+  for (const m of state.fleet.findPorts()) {
+    if (m.x < camX || m.y < camY || m.x > camX + cols || m.y > camY + rows) continue;
+    const { makes, name } = MARKETS[m.kind];
+    const text = state.zoom > 2 ? `${name}: ${makes.join(", ")}` : "";
+    const w = makes.length * 12 + (text ? ctx.measureText(text).width + 4 : 0);
+    let x = offX + (m.x - camX + 0.5) * tile - w / 2;
+    const y = offY + (m.y - camY - 0.5) * tile - up;
+    ctx.fillStyle = "rgba(10, 10, 16, 0.75)";
+    ctx.fillRect(x - 4, y - 9, w + 8, 18);
+    for (const g of makes) {
+      ctx.fillStyle = GOODS[g].color;
+      ctx.fillRect(x, y - 4, 8, 8);
+      x += 12;
+    }
+    ctx.fillStyle = "#e8e2d0";
+    ctx.fillText(text, x + 2, y);
+  }
+  ctx.restore();
 }
 
 // --- Map layers -----------------------------------------------------------------------
@@ -1100,6 +1198,7 @@ function draw() {
   }
   arrows = [];
   if (!state.system && state.layers.stations) drawStationsLayer(camX, camY, tile, offX, offY);
+  if (state.layer === "stars" && state.layers.markets) drawMarketsLayer(camX, camY, cols, rows, tile, offX, offY);
   if (!state.system && state.layers.ships) drawShipsLayer(camX, camY, tile, offX, offY);
   if (state.system) {
     drawSystemBorder(camX, camY, tile, offX, offY);
@@ -1124,39 +1223,41 @@ function draw() {
     lastUnload = unloadKey;
     map.unloadFar(state.player.x, state.player.y, keepRadius);
   }
-  let where, memory;
-  if (state.system) {
-    where = `${state.system.name} system   Pos: ${state.player.x},${state.player.y}`;
-    memory = `Chunks in memory: ${map.chunks.size} system + ${state.galaxy.chunks.size} star map   Body sprites: ${bodySprites.size}`;
-  } else if (state.layer === "region") {
-    const { x, y } = state.player;
-    where = `Regional map   Sector: ${x},${y}   ${describeRegion(state.galaxy.seed, x, y)}   Star density ${Math.round(state.region.density(x, y) * 100)}%`;
-    memory = `Chunks in memory: ${map.chunks.size} region + ${state.galaxy.chunks.size} star map`;
-  } else {
-    const rx = Math.floor(state.player.x / SECTOR), ry = Math.floor(state.player.y / SECTOR);
-    where = `Star map   Pos: ${state.player.x},${state.player.y}   Sector ${rx},${ry}`;
-    memory = `Chunks in memory: ${map.chunks.size}`;
-  }
-  const body = state.system?.bodyAt(state.player.x, state.player.y);
-  const here = map.terrainAt(state.player.x, state.player.y);
-  const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? state.galaxy.starAt(state.player.x, state.player.y).name
-    : here === TERRAIN.REGION ? "" : here.name;
-  // Rough image memory: painted chunks plus big body sprites (4 bytes per pixel).
-  let imagePx = 0, painted = 0;
-  for (const c of map.chunks.values()) if (c.canvas) { painted++; imagePx += CHUNK_PX * CHUNK_PX; }
-  for (const sp of bodySprites.values()) imagePx += sp.canvas.width * sp.canvas.height;
-  memory += `   Painted chunks: ${painted}   Images ≈ ${((imagePx * 4) / 1048576).toFixed(1)} MB`;
-  const { hero } = state;
-  const hurt = hero.hull < hero.maxHull && !state.fight ? `   Hull ${Math.ceil(hero.hull)}/${hero.maxHull}` : "";
-  const others = state.fleet.ships.filter((s) => s.phase !== "piloted");
-  hud.textContent =
-    `Seed: ${state.seedText}   ${where}   ${hereName}   Day ${Math.floor(state.fleet.time / DAY)}   ${state.loadout.name} (${HULLS[state.loadout.hull].name})${state.cruise ? `   CRUISE x${state.stats.cruise}` : ""}${hurt}\n` +
-    `${others.slice(0, 3).map((s) => `${s.name}: ${fleetScreen.status(state.fleet, s)}`).join("   ")}${others.length > 3 ? `   and ${others.length - 3} more (G)` : ""}\n` +
-    `${memory}   Build ${BUILD}`;
+  updateHud(map);
   updateButtons();
   updateFightPanel();
   drawMinimapMarker();
 }
+
+// The top bar: what you have, where you are, what to do next, and what your ships are up to.
+function updateHud(map) {
+  const { fleet, hero, player, system, loadout, galaxy } = state;
+  const rx = state.layer === "region" ? player.x : Math.floor(player.x / SECTOR), ry = state.layer === "region" ? player.y : Math.floor(player.y / SECTOR);
+  const body = system?.bodyAt(player.x, player.y), here = map.terrainAt(player.x, player.y);
+  const hereName = body ? body.name : here === TERRAIN.STAR_ICON ? galaxy.starAt(player.x, player.y).name : here === TERRAIN.REGION ? "" : here.name;
+  const spot = system ? system.star : state.layer === "region" ? { x: (rx + 0.5) * SECTOR, y: (ry + 0.5) * SECTOR } : player;
+  const { tier } = dangerAt(spot.x, spot.y), ship = fleet.pilot;
+  const where = system ? `${system.name} system` : `${state.layer === "region" ? "Regional map, sector" : "Star map, sector"} ${rx},${ry}`;
+  const others = fleet.ships.filter((s) => s !== ship), goal = nextGoal(fleet);
+  const lines = [
+    [`Day ${Math.floor(fleet.time / DAY)}`, money(fleet.credits), ship && `Hold ${heldCargo(ship.cargo)}/${fleet.hold(ship)}`, `Hull ${Math.ceil(hero.hull)}/${hero.maxHull}`,
+      `${loadout.name} (${HULLS[loadout.hull].name})`, state.cruise && `CRUISE x${state.stats.cruise}`],
+    [where, hereName, `${TIER_NAMES[tier - 1]}, danger ${tier} of 4`, `Build ${BUILD}`],
+    goal && [`Next: ${goal.text} (${money(goal.reward)})`],
+    others.length && [...others.slice(0, 3).map((s) => `${s.name}: ${fleetScreen.status(fleet, s)}`), others.length > 3 && `and ${others.length - 3} more (G)`],
+  ];
+  if (state.debug) {
+    // Rough image memory: painted chunks plus big body sprites (4 bytes per pixel).
+    let px = 0, painted = 0;
+    for (const c of map.chunks.values()) if (c.canvas) { painted++; px += CHUNK_PX * CHUNK_PX; }
+    for (const sp of bodySprites.values()) px += sp.canvas.width * sp.canvas.height;
+    lines.push([`Seed ${state.seedText}`, `Pos ${player.x},${player.y}`, `Star density ${Math.round(densityAt(galaxy.seed, rx + 0.5, ry + 0.5) * 100)}%`],
+      [`Chunks ${map.chunks.size}, ${painted} painted`, `Body sprites ${bodySprites.size}`, `Images ${((px * 4) / 1048576).toFixed(1)} MB`, `Stars cached ${fleet.facts.size}`]);
+  }
+  const text = lines.filter(Boolean).map((l) => l.filter(Boolean).join("   ")).join("\n");
+  if (text !== hudText) hud.textContent = hudText = text;
+}
+let hudText = "";
 
 // The panel is rebuilt only when something in the fight changed, not on every frame.
 let fightPanelKey = null;
@@ -1479,6 +1580,11 @@ window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.key === "g") { e.preventDefault(); fleetScreen.close(); }
     return;
   }
+  if (dockScreen.isOpen) {
+    if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); if (e.key === "Escape" || e.target === document.body) dockScreen.close(); }
+    else if (e.key === "f") { dockScreen.hide(); openShipyard(() => dock()); }
+    return;
+  }
   state.cruise = e.shiftKey;
   const id = keyId(e);
   const dir = KEYS[id];
@@ -1507,7 +1613,8 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "+" || e.key === "=") { state.zoom = Math.min(10, state.zoom + 1); render(); }
   else if (e.key === "-") { state.zoom = Math.max(1, state.zoom - 1); render(); }
   else if (e.key === "m") { state.showMinimap = !state.showMinimap; render(); }
-  else if (e.key === "R") newWorld(randomSeed());
+  else if (e.key === "`") { state.debug = !state.debug; render(); }
+  else if (e.key === "R") abandonRun();
   else if (e.key === "f") openShipyard();
   else if (e.key === "t") openMind();
   else if (e.key === "v") { if (!state.system) layerWindow.toggle(); }
@@ -1544,29 +1651,43 @@ canvas.addEventListener("pointerdown", (e) => {
   step(Math.round(Math.cos(a)), Math.round(Math.sin(a)));
 });
 
-document.getElementById("new-world").addEventListener("click", () => newWorld(randomSeed()));
+// A new galaxy costs you every ship, so it takes two presses.
+const newWorldButton = document.getElementById("new-world");
+let abandonTimer = null;
+function abandonRun() {
+  clearTimeout(abandonTimer);
+  const sure = newWorldButton.classList.toggle("sure");
+  newWorldButton.textContent = sure ? "Lose this galaxy's ships and money?" : "New galaxy";
+  if (!sure) return newWorld(randomSeed());
+  abandonTimer = setTimeout(() => { newWorldButton.classList.remove("sure"); newWorldButton.textContent = "New galaxy"; }, 4000);
+}
+newWorldButton.addEventListener("click", () => { newWorldButton.blur(); abandonRun(); });
 
 function applyLoadout(loadout) {
   const { pilot } = state.fleet;
   stowShip();
   state.fleet.refit(pilot, loadout);
-  if (pilot.flagship) saveLoadout(loadout); // you start the next galaxy in it
   takeHelm();
-  if (state.system) placeShips(); // husks are matched to your hull
   saveShips();
   render();
 }
 
-function openShipyard() {
+// `then` runs when it closes, to go back to the station screen.
+function openShipyard(then = null) {
   if (state.fight) return message("No refitting in the middle of a fight.");
   stopMoving();
   held.clear();
-  shipyard.open(state.loadout, (l) => {
+  const { fleet } = state;
+  stowShip();
+  shipyard.open(state.loadout, { docked: nearStation(), credits: fleet.credits, held: heldCargo(fleet.pilot.cargo) }, (l, price) => {
+    if (price === 0 && JSON.stringify(l) === JSON.stringify(state.loadout)) return;
+    fleet.credits -= price;
     applyLoadout(l);
+    reachGoals();
     message(`${l.name} rolls out of the shipyard: a ${HULLS[l.hull].name.toLowerCase()} with ${state.stats.damage} firepower and cruise speed ${state.stats.cruise}.`);
-  });
+  }, () => { then?.(); render(); });
 }
-document.getElementById("open-shipyard").addEventListener("click", openShipyard);
+document.getElementById("open-shipyard").addEventListener("click", (e) => { e.currentTarget.blur(); if (!panelOpen()) openShipyard(); });
 const layersButton = document.getElementById("open-layers");
 layersButton.addEventListener("click", () => { layersButton.blur(); layerWindow.toggle(); });
 
@@ -1586,4 +1707,4 @@ resize();
 
 // Exposed for debugging in the browser console.
 window.__flush = flushRender; // lets tests draw synchronously
-window.game = { jumpTo, openFleet, waitForNews, state, openShipyard, applyLoadout, newWorld, tryMove, step, enterSystem, enterSector, leave, currentAction, followMind, fightTurn, setAuto, openMind };
+window.game = { dock, trade, mine, jumpTo, openFleet, waitForNews, state, openShipyard, applyLoadout, newWorld, tryMove, step, enterSystem, enterSector, leave, currentAction, followMind, fightTurn, setAuto, openMind };

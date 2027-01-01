@@ -221,6 +221,7 @@ test("losing the ship you fly leaves you the others, and losing them all ends th
   assert.equal(fleet.over, false);
   assert.equal(fleet.refuge(own), own);
   assert.ok(fleet.jump(own)); // no recharge after a loss
+  fleet.credits = 0;
   fleet.losePilot();
   assert.ok(fleet.over);
   assert.equal(fleet.refuge(own), null);

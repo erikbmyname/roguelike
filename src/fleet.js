@@ -13,20 +13,23 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=28";
-import { StarSystem } from "./system.js?v=28";
-import { huskPosts } from "./husks.js?v=28";
-import { TERRAIN } from "./tiles.js?v=28";
-import { hash2 } from "./rng.js?v=28";
-import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=28";
-import { SERVICES, BERTHS, MAX_DESIGNS, planFor, replaces, newStation, validStation, designOf } from "./stations.js?v=28";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=29";
+import { StarSystem } from "./system.js?v=29";
+import { huskPosts } from "./husks.js?v=29";
+import { TERRAIN } from "./tiles.js?v=29";
+import { hash2 } from "./rng.js?v=29";
+import { dangerAt } from "./region.js?v=29";
+import { GOODS, MARKETS, FEE, marketKind, priceAt, sells, costOf, incomeOf, affordable, push, pressureNow, held, cargoText, validCargo, money } from "./goods.js?v=29";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=29";
+import { SERVICES, BERTHS, MAX_DESIGNS, planFor, designPrice, replaces, newStation, validStation, designOf } from "./stations.js?v=29";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.
 export const TICKS = { system: 1, stars: DAY, region: 64 * DAY };
 
 export const MAX_WEAR = 10;
-const HIT = 0.2; // share of a full hull lost each time a husk spots the ship
+const HIT = 0.2; // share of a full hull lost each time a husk spots a corvette in the outer arms...
+const HIT_HULLS = [60, 120, 240, 480]; // ...and, per danger tier, the hull that loses that much
 const SPOT_CHANCE = 0.25; // per husk, per survey
 const WEAR = 1; // per survey...
 const LOOP_WEAR = 2; // ...or this much when a LOOP drives it
@@ -38,6 +41,17 @@ const ADRIFT_TIME = 20 * DAY;
 const WATCH_TIME = 15 * DAY; // how often husks get a chance at a ship parked in their system
 export const JUMP_RECHARGE = 20 * DAY;
 const CROWD = 4;
+export const START_CREDITS = 1000;
+const TIER_PAY = [1, 2, 4, 8];
+const LOAD_TIME = 2 * DAY; // at each end of a trade
+const PRICE_WATCH = 15 * DAY; // how long a trader waits before it looks at prices again
+const TRADE_RANGE = 120; // star-map tiles between a ship, where it buys and where it sells
+const TRADE_CHOICES = 14; // nearest stations it compares
+const MIN_PROFIT = 60;
+const ARRIVAL_CHANCE = 0.1; // per husk, each time a trader flies in
+export const CHARTER = 1500; // for a second station, and CHARTER_STEP more for each after
+const CHARTER_STEP = 1000;
+const MAX_NEWS = 14, MAX_TRADE_NEWS = 4;
 const ROMAN = ["II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
 export const NAME_LENGTH = 24;
 const markName = (base, mark) => (mark > 1 ? `${base} ${ROMAN[mark - 2] ?? mark}` : base);
@@ -45,12 +59,16 @@ const markName = (base, mark) => (mark > 1 ? `${base} ${ROMAN[mark - 2] ?? mark}
 // What the first explorer is built from. Armed, because you may wake up in it.
 const EXPLORER_LOADOUT = { name: "Pathfinder", hull: "corvette", modules: { nose: "laser_m", wings: "laser_s", engines: "ion_m", util: "sensor_s" } };
 
-// test(ship, husks in the system it is surveying)
+const HAULER_LOADOUT = { name: "Packrat", hull: "corvette", modules: { nose: null, wings: "laser_s", engines: "ion_m", util: "cargo_s" } };
+
+// test(ship, husks in the system it is surveying, fleet)
 export const TRIP_CONDITIONS = {
   hull_low: { label: "its hull is under 40%", test: (s) => s.hull < s.maxHull * 0.4 },
   wear_high: { label: "its wear is 60% or more", test: (s) => s.wear >= MAX_WEAR * 0.6 },
   spotted: { label: "a husk has spotted it", test: (s) => !!s.spotted },
   crowded: { label: `${CROWD} or more husks are here`, test: (s, husks) => husks >= CROWD },
+  loaded: { label: "it is carrying cargo", test: (s) => held(s.cargo) > 0 },
+  poor: { label: "you have under 500 cr", test: (s, husks, fleet) => fleet.credits < 500 },
 };
 
 export const TRIP_ACTIONS = {
@@ -63,6 +81,7 @@ export const TRIP_ACTIONS = {
 export const ORDERS = {
   survey: { label: "survey the nearest unknown star", survey: true },
   coreward: { label: "survey toward the core", survey: true },
+  haul: { label: "trade between stations you know" },
 };
 export const ELSE_ACTIONS = { dock: TRIP_ACTIONS.dock, ...ORDERS };
 
@@ -123,6 +142,12 @@ export class Fleet {
     this.jumpAt = ok ? saved.jumpAt ?? null : null; // when you can jump again, or null for now
     this.owed = ok && saved.owed ? { ...saved.owed } : {}; // design -> ships of it lost and not rebuilt
     this.marks = ok && saved.marks ? { ...saved.marks } : {}; // design -> the highest mark built
+    this.credits = ok && Number.isFinite(saved.credits) ? saved.credits : START_CREDITS;
+    this.trades = ok && saved.trades ? { ...saved.trades } : {}; // "x,y" -> { good: { v, day } }, see goods.js
+    this.stats = { sold: 0, hauled: 0, entered: 0, ...(ok ? saved.stats : null) };
+    this.goals = ok && Array.isArray(saved.goals) ? saved.goals : []; // the ones you've met, see goals.js
+    this.ports = []; // the markets you know, and the stars already checked for one
+    this.portsSeen = new Set();
     this.known[keyOf(this.home)] ??= 2;
     this.ships = ok ? saved.ships.map((s) => this.restore(s, pool, saved.built)) : [this.launchShip({ base: "Pathfinder", loadout: EXPLORER_LOADOUT })];
     // A new game, or a save from before your own ship was part of the fleet.
@@ -133,6 +158,11 @@ export class Fleet {
     const stations = ok && Array.isArray(saved.stations) ? saved.stations : [];
     this.stations = stations.map((s) => validStation(s, pool, validProgram)).filter(Boolean);
     if (!this.stationAt(this.home)) this.openHome();
+    // New games, and saves from before there was trade, get a design for a trading ship.
+    const { designs } = this.stationAt(this.home);
+    if (!(ok && Number.isFinite(saved.credits)) && designs.length < MAX_DESIGNS && !designs.some((d) => d.name === "Packrat")) {
+      designs.push({ name: "Packrat", loadout: copy(HAULER_LOADOUT), program: { ...newProgram(), order: { act: "haul", loop: false } }, launch: true, flagship: false });
+    }
     // Before Build 24 a new ship could be stuck in dock waiting for shards. Send those out.
     if (ok) for (const s of this.ships) if (s.phase === "docked" && saved.ships.some((o) => o.wants && o.name === s.name)) this.sendOut(s);
   }
@@ -152,15 +182,16 @@ export class Fleet {
   }
 
   toJSON() {
-    const { seed, time, jumpAt, known, home, news, ships, stations, owed, marks } = this;
-    return { seed, time, jumpAt, known, home, news, ships, stations, owed, marks };
+    const { seed, time, jumpAt, known, home, news, ships, stations, owed, marks, credits, trades, stats, goals } = this;
+    return { seed, time, jumpAt, known, home, news, ships, stations, owed, marks, credits, trades, stats, goals };
   }
 
   // A ship from storage. Explorers saved before Build 21 have no loadout; `built` counted them.
   restore({ wants, ...s }, pool, built) {
     const loadout = s.loadout ? validLoadout(s.loadout) : { ...EXPLORER_LOADOUT, name: s.name };
     const maxHull = maxHullOf(loadout);
-    const ship = { base: "Pathfinder", mark: Number(built) || 1, flagship: false, at: null, ...s, loadout, maxHull, hull: Math.min(s.hull, maxHull), program: validProgram(wants ?? s.program, pool) };
+    const ship = { base: "Pathfinder", mark: Number(built) || 1, flagship: false, at: null, ...s, loadout, maxHull, hull: Math.min(s.hull, maxHull), program: validProgram(wants ?? s.program, pool),
+      cargo: validCargo(s.cargo), paid: Number(s.paid) || 0, earned: Number(s.earned) || 0, stalled: !!s.stalled, trade: s.trade && Object.hasOwn(GOODS, s.trade.good) ? s.trade : null };
     if (ship.phase === "waiting") ship.until ??= this.nextWatch(ship);
     return ship;
   }
@@ -193,6 +224,7 @@ export class Fleet {
         moons: count((b) => b.kind === TERRAIN.MOON),
         stations: count((b) => b.kind === TERRAIN.STATION),
         belts: sys.belts.length,
+        market: marketKind(sys.bodies, star.seed),
         posts: huskPosts(sys).map((p) => p.id),
       };
       this.facts.set(star.seed, f);
@@ -207,11 +239,22 @@ export class Fleet {
 
   describe(star) {
     const f = this.factsOf(star), husks = this.husksAt(star).length;
-    return [plural(f.planets, "planet"), f.stations && plural(f.stations, "station"), f.belts && plural(f.belts, "asteroid belt"), husks ? plural(husks, "husk") : "no husks"].filter(Boolean).join(", ");
+    return [plural(f.planets, "planet"), f.stations && `${plural(f.stations, "station")} (${MARKETS[f.market].name.toLowerCase()})`, f.belts && plural(f.belts, "asteroid belt"), husks ? plural(husks, "husk") : "no husks"].filter(Boolean).join(", ");
   }
 
+  // You enter a system yourself. Returns what its chart earns you, if you're the first there.
   visit(star) {
-    this.known[keyOf(star)] ??= 1;
+    this.stats.entered++;
+    if (this.known[keyOf(star)]) return 0;
+    this.known[keyOf(star)] = 1;
+    const pay = Math.round(this.surveyPay(star) / 2);
+    this.credits += pay;
+    return pay;
+  }
+
+  surveyPay(star) {
+    const f = this.factsOf(star);
+    return (90 + 30 * f.planets + (f.stations ? 120 : 0)) * TIER_PAY[dangerAt(star.x, star.y).tier - 1];
   }
 
   // The station system nearest to where you start.
@@ -270,6 +313,7 @@ export class Fleet {
       x, y, at: null, hull: maxHull, maxHull, wear: 0,
       phase: "docked", from: null, to: null, start: 0, until: null,
       line: null, done: {}, hits: [], spotted: false, recalled: false, skipped: [], trips: 0, surveyed: 0,
+      cargo: {}, paid: 0, earned: 0, trade: null, stalled: false,
     };
   }
 
@@ -289,12 +333,23 @@ export class Fleet {
 
   // No ship left to fly and none being built: the run is over.
   get over() {
-    return !this.ships.length && !this.stations.some((s) => s.job?.act === "build");
+    return !this.ships.length && !this.stations.some((s) => s.job?.act === "build") && !this.lifeline();
+  }
+
+  // The cheapest ship your stations can build with the money you have: { station, design }, or null.
+  lifeline() {
+    const all = this.stations.flatMap((station) => station.designs.map((design) => ({ station, design, price: designPrice(design) })));
+    return all.filter((o) => o.price <= this.credits).sort((a, b) => a.price - b.price)[0] ?? null;
   }
 
   // With no ship left, lets time pass until a station finishes one. Returns it, or null.
   awaitBuild() {
     this.think();
+    if (!this.ships.length && !this.stations.some((s) => s.job)) {
+      // Nobody is building one, so your crew spends what's left on the cheapest ship it can.
+      const last = this.lifeline();
+      if (last) this.startJob(last.station, { act: "build", design: last.design.name, line: null });
+    }
     while (!this.ships.length && !this.over) this.advance(this.nextEvent() - this.time);
     return this.ships[0] ?? null;
   }
@@ -329,7 +384,7 @@ export class Fleet {
   jump(to, { dock = false } = {}) {
     const from = this.pilot;
     if (from ? !this.canJump(to) : !this.ships.includes(to)) return false;
-    Object.assign(to, this.position(to, true), { at: null, line: null, done: {}, recalled: false });
+    Object.assign(to, this.position(to, true), { at: null, line: null, done: {}, recalled: false, trade: null, stalled: false });
     this.settle(to, "piloted");
     this.jumpAt = this.time + JUMP_RECHARGE;
     if (!from) return true;
@@ -371,7 +426,9 @@ export class Fleet {
     const r = { day: Math.floor(this.time / DAY), text, ...extra };
     this.reports.push(r);
     this.news.unshift(r);
-    this.news.length = Math.min(this.news.length, 12);
+    // Sales are frequent, so they only push out older sales.
+    let sales = 0;
+    this.news = this.news.filter((n) => !n.trade || ++sales <= MAX_TRADE_NEWS).slice(0, MAX_NEWS);
   }
 
   takeReports() {
@@ -414,10 +471,11 @@ export class Fleet {
     const possible = (act) =>
       act === "hold" ? true
       : act === "skip" ? ship.phase === "survey"
+      : act === "haul" ? !!this.planTrade(ship)
       : act === "dock" ? !(ship.phase === "docked" && ship.hull === ship.maxHull && !ship.wear)
       : !!this.targetFor(ship, act);
     for (let i = 0; i < rules.length; i++) {
-      if (TRIP_CONDITIONS[rules[i].when].test(ship, husks) && possible(rules[i].act)) return { line: i, act: rules[i].act };
+      if (TRIP_CONDITIONS[rules[i].when].test(ship, husks, this) && possible(rules[i].act)) return { line: i, act: rules[i].act };
     }
     if (rulesOnly) return null;
     if (!ship.done.order && possible(order.act)) return { line: "order", act: order.act };
@@ -428,10 +486,24 @@ export class Fleet {
   next(ship) {
     const d = this.decide(ship);
     if (d) return this.act(ship, d.line, d.act);
-    const finished = ship.done.order;
-    const wasDocked = ship.phase === "docked";
+    const finished = ship.done.order, { order, otherwise } = ship.program;
+    // A trader that has just sold its cargo is still in dock.
+    const wasDocked = ship.phase === "docked" || (ship.phase === "market" && !!this.market(ship)), trader = order.act === "haul" || otherwise?.act === "haul";
+    // Prices come back, so a trader with a LOOP looks again later.
+    if (trader && [order, otherwise].some((l) => l?.act === "haul" && l.loop) && this.findPorts().length > 1) {
+      if (!ship.stalled) this.say(`${ship.name} finds no trade worth making and waits for better prices.`, { trade: true });
+      ship.stalled = true;
+      this.settle(ship, "market");
+      ship.start = this.time;
+      ship.until = this.time + PRICE_WATCH;
+      return;
+    }
     this.settle(ship, wasDocked ? "docked" : "waiting");
-    this.say(`${ship.name} is waiting for orders: ${finished ? "it has done its job once, and has no LOOP to repeat it" : "there's no unknown star within reach"}.`, { needsYou: true });
+    const why = finished ? "it has done its job once, and has no LOOP to repeat it"
+      : order.act !== "haul" ? "there's no unknown star within reach"
+      : this.findPorts().length < 2 ? "it can't trade until you find a second station"
+      : "no trade it can afford is worth making";
+    this.say(`${ship.name} is waiting for orders: ${why}.`, { needsYou: true });
   }
 
   settle(ship, phase) {
@@ -456,6 +528,8 @@ export class Fleet {
 
   act(ship, line, act) {
     ship.line = line;
+    ship.trade = null;
+    ship.stalled = false;
     const byRule = typeof line === "number" ? ` (rule ${line + 1})` : "";
     if (act === "hold") {
       this.settle(ship, "waiting");
@@ -473,7 +547,173 @@ export class Fleet {
       if (line !== "recall") this.say(`${ship.name} heads for the station at ${this.star(dock)?.name ?? "home"}${byRule}.`);
       return this.travel(ship, dock);
     }
+    if (act === "haul") {
+      const { step, good, to } = this.planTrade(ship);
+      ship.trade = { step, good, to: keyOf(to) };
+      return this.travel(ship, to);
+    }
     this.travel(ship, this.targetFor(ship, act));
+  }
+
+  // --- Trade (see goods.js) ---
+
+  get day() {
+    return this.time / DAY;
+  }
+
+  // The market at a star: { x, y, name, kind, seed }, or null.
+  market(p) {
+    const star = this.starAt(p), kind = star && this.factsOf(star).market;
+    return kind ? { x: star.x, y: star.y, name: star.name, kind, seed: star.seed } : null;
+  }
+
+  // Every market you know.
+  findPorts() {
+    for (const k of Object.keys(this.known)) {
+      if (this.portsSeen.has(k)) continue;
+      this.portsSeen.add(k);
+      const [x, y] = k.split(",").map(Number), m = this.market({ x, y });
+      if (m) this.ports.push(m);
+    }
+    return this.ports;
+  }
+
+  price(market, good) {
+    return priceAt(market, good, this.day, this.trades[keyOf(market)]?.[good]);
+  }
+
+  fee(market) {
+    return this.stationAt(market) ? 0 : FEE; // free where you own the station
+  }
+
+  hold(ship) {
+    return shipStats(ship.loadout).cargo;
+  }
+
+  room(ship) {
+    return Math.max(0, this.hold(ship) - held(ship.cargo));
+  }
+
+  // The most of a good a ship can buy, spending up to `credits`.
+  canBuy(ship, market, good, credits = this.credits) {
+    return sells(market.kind, good) ? Math.min(this.room(ship), affordable(this.price(market, good), good, credits, this.fee(market))) : 0;
+  }
+
+  shove(market, good, n) {
+    const t = (this.trades[keyOf(market)] ??= {});
+    t[good] = { v: pressureNow(t[good], this.day) + push(good, n), day: this.day };
+  }
+
+  // Returns what it cost.
+  buy(ship, market, good, n) {
+    n = Math.min(n, this.canBuy(ship, market, good));
+    if (n <= 0) return 0;
+    const cost = costOf(this.price(market, good), good, n, this.fee(market));
+    this.credits -= cost;
+    ship.paid += cost;
+    ship.cargo[good] = (ship.cargo[good] ?? 0) + n;
+    this.shove(market, good, n);
+    return cost;
+  }
+
+  // Returns { income, profit }, counting what the cargo cost.
+  sell(ship, market, good, n) {
+    n = Math.min(n, ship.cargo[good] ?? 0);
+    if (n <= 0) return { income: 0, profit: 0 };
+    const income = incomeOf(this.price(market, good), good, n, this.fee(market));
+    const paid = (ship.paid * n) / held(ship.cargo);
+    ship.paid -= paid;
+    ship.cargo[good] -= n;
+    if (!ship.cargo[good]) delete ship.cargo[good];
+    this.credits += income;
+    this.stats.sold += income;
+    this.shove(market, good, -n);
+    return { income, profit: Math.round(income - paid) };
+  }
+
+  // Where a trader goes next: { step: "buy" or "sell", good, to }, or null. A loaded ship sells. An
+  // empty one picks the pair of stations that earns most per day.
+  planTrade(ship) {
+    const near = this.findPorts().map((m) => ({ m, d: gap(m, ship) })).sort((a, b) => a.d - b.d);
+    let best = null, bestRate = 0;
+    const consider = (rate, plan) => { if (rate > bestRate) { best = plan; bestRate = rate; } };
+    const goods = Object.keys(ship.cargo);
+    if (goods.length) {
+      for (const { m, d } of near.slice(0, TRADE_CHOICES * 2)) {
+        if (goods.every((g) => sells(m.kind, g)) && near.length > 1) continue; // that's where it came from
+        const income = goods.reduce((sum, g) => sum + incomeOf(this.price(m, g), g, ship.cargo[g], this.fee(m)), 0);
+// Any profit beats any loss. The 20 days stop it dumping the lot at the nearest door.
+        const profit = income - ship.paid;
+        consider(profit > 0 ? 1 + profit / (d + 20) : income / (income + ship.paid) / (d + 20), { step: "sell", good: goods[0], to: m });
+      }
+      return best;
+    }
+    const choices = near.slice(0, TRADE_CHOICES).filter(({ d }) => d <= TRADE_RANGE);
+    const taken = new Set(this.ships.filter((s) => s !== ship && s.trade).map((s) => `${s.trade.good}|${s.trade.to}`));
+    const room = this.hold(ship), purse = this.credits / 2;
+    for (const { m: from, d } of choices) {
+      for (const good of Object.keys(GOODS)) {
+        if (!sells(from.kind, good) || taken.has(`${good}|${keyOf(from)}`)) continue;
+        const price = this.price(from, good), n = Math.min(room, affordable(price, good, purse, this.fee(from)));
+        if (!n) continue;
+        const cost = costOf(price, good, n, this.fee(from));
+        for (const { m: to } of choices) {
+          const leg = gap(from, to);
+          if (to === from || leg > TRADE_RANGE || sells(to.kind, good) || taken.has(`${good}|${keyOf(to)}`)) continue;
+          const profit = incomeOf(this.price(to, good), good, n, this.fee(to)) - cost;
+          if (profit >= MIN_PROFIT) consider(profit / (d + leg + (2 * LOAD_TIME) / DAY), { step: "buy", good, to: from });
+        }
+      }
+    }
+    return best;
+  }
+
+  // A trader reaches a station: it buys or sells, and spends a while loading.
+  arriveTrade(ship) {
+    const market = this.market(ship), { step, good } = ship.trade;
+    ship.trips++;
+    const star = this.star(ship);
+    const hits = this.husksAt(star).filter((id) => hash2(id, ship.trips, star.seed ^ 0x77a1) < ARRIVAL_CHANCE).length;
+    if (hits && this.hurt(ship, this.hitShare(ship) * hits, "trade")) return;
+    if (step === "buy") this.buy(ship, market, good, this.canBuy(ship, market, good, this.credits / 2));
+    else {
+      const what = cargoText(ship.cargo);
+      let income = 0, profit = 0;
+      for (const g of Object.keys(ship.cargo)) {
+        const r = this.sell(ship, market, g, ship.cargo[g]);
+        income += r.income;
+        profit += r.profit;
+      }
+      ship.earned += profit;
+      this.stats.hauled += Math.max(0, profit);
+      this.say(`${ship.name} sold ${what} at ${market.name} for ${money(income)}, ${profit < 0 ? `a loss of ${money(-profit)}` : `${money(profit)} profit`}.`, { trade: true });
+      if (this.finishOrder(ship, star)) return;
+    }
+    this.settle(ship, "market");
+    ship.spotted = hits > 0;
+    ship.start = this.time;
+    ship.until = this.time + LOAD_TIME;
+  }
+
+  // An order has been done once: wear, and what happens when there's too much of it. Returns true
+  // if the ship broke down or was lost.
+  finishOrder(ship, star) {
+    const line = ship.line === "else" ? ship.program.otherwise : ship.program.order;
+    if (!line.loop) ship.done[ship.line] = true;
+    ship.wear = Math.min(MAX_WEAR, ship.wear + (line.loop ? LOOP_WEAR : WEAR));
+    if (ship.wear < MAX_WEAR) return false;
+    ship.wear = RESTART_WEAR;
+    if (this.husksAt(star).length && this.hurt(ship, this.hitShare(ship) * 2, "breakdown")) return true;
+    this.settle(ship, "adrift");
+    ship.start = this.time;
+    ship.until = this.time + ADRIFT_TIME;
+    this.say(`${ship.name} wore out and broke down at ${star.name}. It is adrift for ${ADRIFT_TIME / DAY} days while it patches itself up.`);
+    return true;
+  }
+
+  // The share of its hull a ship loses to one husk here. Bigger hulls shrug off small husks.
+  hitShare(ship) {
+    return HIT * Math.max(0.4, Math.min(2, Math.sqrt(HIT_HULLS[dangerAt(ship.x, ship.y).tier - 1] / ship.maxHull)));
   }
 
   travel(ship, to) {
@@ -513,8 +753,9 @@ export class Fleet {
     switch (ship.phase) {
       case "travel": {
         Object.assign(ship, ship.to);
-        const surveying = ORDERS[ship.line === "order" ? ship.program.order.act : ship.line === "else" ? ship.program.otherwise.act : ""];
-        if (surveying) return this.startSurvey(ship);
+        const job = ship.line === "order" ? ship.program.order.act : ship.line === "else" ? ship.program.otherwise.act : "";
+        if (ORDERS[job]?.survey) return this.startSurvey(ship);
+        if (job === "haul" && ship.trade) return this.arriveTrade(ship);
         return this.berth(ship);
       }
       case "repair": {
@@ -527,6 +768,7 @@ export class Fleet {
       }
       case "survey": return this.surveyEvent(ship);
       case "waiting": return this.watchEvent(ship);
+      case "market": return this.next(ship);
       case "adrift":
         this.settle(ship, "waiting");
         return this.next(ship);
@@ -556,7 +798,7 @@ export class Fleet {
     const hits = this.husksAt(star).filter((id) => hash2(id, ship.trips, star.seed ^ 0x5b07) < SPOT_CHANCE).length;
     ship.until = this.nextWatch(ship);
     if (!hits) return;
-    if (this.hurt(ship, HIT * hits, "parked")) return;
+    if (this.hurt(ship, this.hitShare(ship) * hits, "parked")) return;
     ship.spotted = true;
     const d = this.decide(ship, true);
     if (d && d.act !== "hold") return this.act(ship, d.line, d.act);
@@ -568,7 +810,7 @@ export class Fleet {
     if (ship.hits.length) {
       ship.hits.shift();
       ship.until = ship.hits[0] ?? ship.end;
-      if (this.hurt(ship, HIT, "husks")) return;
+      if (this.hurt(ship, this.hitShare(ship), "husks")) return;
       ship.spotted = true;
       const d = this.decide(ship, true);
       if (d) this.act(ship, d.line, d.act);
@@ -577,18 +819,11 @@ export class Fleet {
     // Finished.
     this.known[keyOf(star)] = 2;
     ship.surveyed++;
-    const line = ship.line === "else" ? ship.program.otherwise : ship.program.order;
-    if (!line.loop) ship.done[ship.line] = true;
-    ship.wear = Math.min(MAX_WEAR, ship.wear + (line.loop ? LOOP_WEAR : WEAR));
-    this.say(`${ship.name} surveyed ${star.name}: ${this.describe(star)}.`, { survey: star.name });
-    if (ship.wear >= MAX_WEAR) {
-      ship.wear = RESTART_WEAR;
-      if (this.husksAt(star).length && this.hurt(ship, HIT * 2, "breakdown")) return;
-      this.settle(ship, "adrift");
-      ship.start = this.time;
-      ship.until = this.time + ADRIFT_TIME;
-      return this.say(`${ship.name} wore out and broke down at ${star.name}. It is adrift for ${ADRIFT_TIME / DAY} days while it patches itself up.`);
-    }
+    const pay = this.surveyPay(star);
+    this.credits += pay;
+    ship.earned += pay;
+    this.say(`${ship.name} surveyed ${star.name}: ${this.describe(star)}. Its chart sold for ${money(pay)}.`, { survey: star.name });
+    if (this.finishOrder(ship, star)) return;
     this.settle(ship, "waiting");
     this.next(ship);
   }
@@ -605,6 +840,7 @@ export class Fleet {
   lose(ship, text, fix) {
     this.owed[ship.base] = (this.owed[ship.base] ?? 0) + 1;
     this.marks[ship.base] = Math.max(this.marks[ship.base] ?? 1, ship.mark);
+    if (held(ship.cargo)) text += ` It was carrying ${cargoText(ship.cargo)}.`;
     if (!this.stations.some((s) => replaces(s, ship.base))) text += " No station is set to replace it.";
     this.say(text, { ...(fix && { fix }), lost: true, needsYou: true });
     this.ships = this.ships.filter((s) => s !== ship);
@@ -621,7 +857,18 @@ export class Fleet {
     return `${this.placeName(p)} Station`;
   }
 
-  // Docking at a station makes it yours. It starts with the designs your home port has.
+  // What making another station yours costs.
+  charterPrice() {
+    return CHARTER + CHARTER_STEP * Math.max(0, this.stations.length - 1);
+  }
+
+  charter(p) {
+    if (this.stationAt(p) || this.credits < this.charterPrice()) return null;
+    this.credits -= this.charterPrice();
+    return this.claim(p);
+  }
+
+  // A station you own starts with the designs your home port has.
   claim(p) {
     const mine = this.stationAt(p);
     if (mine) return mine;
@@ -666,10 +913,14 @@ export class Fleet {
       if (s.job) continue;
       const plan = planFor(this, s);
       if (!plan) continue;
-      const { days, ...job } = SERVICES[plan.act].start(this, s, plan);
-      s.job = { act: plan.act, line: plan.line, ...job, start: this.time, until: this.time + days * DAY };
+      this.startJob(s, plan);
       if (plan.line === "order") s.armed = false;
     }
+  }
+
+  startJob(station, plan) {
+    const { days, ...job } = SERVICES[plan.act].start(this, station, plan);
+    station.job = { act: plan.act, line: plan.line, ...job, start: this.time, until: this.time + days * DAY };
   }
 
   finishJob(station) {
@@ -711,7 +962,7 @@ export function explainTripLoss(ship, cause) {
     };
   }
   return {
-    text: `${line} kept it surveying while husks shot at it.`,
+    text: cause === "trade" ? `${line} sent it in past husks once too often.` : `${line} kept it surveying while husks shot at it.`,
     fix: has("hull_low") ? "Move its low hull rule to the top." : "Give it: IF its hull is under 40% THEN dock for repairs.",
   };
 }

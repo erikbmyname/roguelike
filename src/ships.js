@@ -10,7 +10,7 @@
 //
 // Everything is drawn north-facing first, then rotated: exact 90° turns for E, S and W, and
 // a nearest-neighbour 45° turn for the diagonals.
-import { SPRITE_SIZE } from "./sprites.js?v=28";
+import { SPRITE_SIZE } from "./sprites.js?v=29";
 
 // ---------------------------------------------------------------------------------------
 // Hulls. Shapes are a half-width per row from nose to tail (the hull is mirrored around its
@@ -23,7 +23,8 @@ export const HULLS = {
     size: 12,
     rows: [1, 1, 1, 2, 2, 2, 3, 4, 5, 5, 3, 2],
     cockpit: [2, 3],
-    stats: { mass: 10, armor: 10 },
+    price: 400,
+    stats: { mass: 10, armor: 10, cargo: 8 },
     hardpoints: [
       { id: "engine", kind: "engine", size: 1, x: 1, y: 11, pair: true, label: "Engines" },
       { id: "weapon", kind: "weapon", size: 1, x: 4, y: 7, pair: true, label: "Wing guns" },
@@ -34,7 +35,8 @@ export const HULLS = {
     size: 16,
     rows: [1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 5, 6, 7, 8, 5, 3],
     cockpit: [3, 4, 5],
-    stats: { mass: 30, armor: 40 },
+    price: 1800,
+    stats: { mass: 30, armor: 40, cargo: 20 },
     hardpoints: [
       { id: "nose", kind: "weapon", size: 2, x: 0, y: 0, label: "Nose gun" },
       { id: "wings", kind: "weapon", size: 1, x: 6, y: 12, pair: true, label: "Wing guns" },
@@ -47,7 +49,8 @@ export const HULLS = {
     size: 24,
     rows: [1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 6, 4],
     cockpit: [4, 5, 6, 7],
-    stats: { mass: 70, armor: 100 },
+    price: 6500,
+    stats: { mass: 70, armor: 100, cargo: 50 },
     hardpoints: [
       { id: "nose", kind: "weapon", size: 2, x: 0, y: 0, label: "Nose gun" },
       { id: "fore", kind: "weapon", size: 2, x: 3, y: 11, pair: true, label: "Forward turrets" },
@@ -62,7 +65,8 @@ export const HULLS = {
     size: 32,
     rows: [1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 7, 9, 11, 13, 15, 16, 16, 16, 10, 7, 7, 6, 5],
     cockpit: [5, 6, 7, 8],
-    stats: { mass: 140, armor: 220 },
+    price: 22000,
+    stats: { mass: 140, armor: 220, cargo: 90 },
     hardpoints: [
       { id: "nose", kind: "weapon", size: 3, x: 0, y: 0, label: "Spinal gun" },
       { id: "fore", kind: "weapon", size: 2, x: 3, y: 12, pair: true, label: "Forward turrets" },
@@ -105,9 +109,40 @@ export const MODULES = {
   shield_l: { kind: "utility", type: "shield", size: 3, name: "Aegis projector (L)", stats: { mass: 10, shield: 60 } },
   sensor_s: { kind: "utility", type: "sensor", size: 1, name: "Sensor mast (S)", stats: { mass: 1, sensors: 10 } },
   sensor_m: { kind: "utility", type: "sensor", size: 2, name: "Sensor dish (M)", stats: { mass: 3, sensors: 25 } },
+  cargo_s: { kind: "utility", type: "cargo", size: 1, name: "Cargo rack (S)", stats: { mass: 2, cargo: 14 } },
   cargo_m: { kind: "utility", type: "cargo", size: 2, name: "Cargo pod (M)", stats: { mass: 4, cargo: 40 } },
   cargo_l: { kind: "utility", type: "cargo", size: 3, name: "Cargo bay (L)", stats: { mass: 8, cargo: 100 } },
 };
+
+// What things cost. A module's price grows with its size. Selling one back returns half.
+const TYPE_PRICE = { ion: 60, fusion: 110, plasma: 170, laser: 70, rail: 140, missile: 110, turret: 90, shield: 130, sensor: 70, cargo: 60 };
+const SIZE_PRICE = [0, 1, 3, 8];
+export const modulePrice = (id) => TYPE_PRICE[MODULES[id].type] * SIZE_PRICE[MODULES[id].size];
+const RESALE = 0.5;
+
+// Every part of a ship and how many it has: { "hull scout": 1, ion_s: 2, ... }
+function partsOf(loadout) {
+  const parts = { [`hull ${loadout.hull}`]: 1 };
+  for (const hp of HULLS[loadout.hull].hardpoints) {
+    const id = loadout.modules[hp.id];
+    if (id) parts[id] = (parts[id] ?? 0) + (hp.pair ? 2 : 1);
+  }
+  return parts;
+}
+const partPrice = (part) => (part.startsWith("hull ") ? HULLS[part.slice(5)].price : modulePrice(part));
+
+export const shipPrice = (loadout) => Object.entries(partsOf(loadout)).reduce((sum, [p, n]) => sum + n * partPrice(p), 0);
+
+// What changing one loadout into another costs. Negative means you get money back.
+export function refitPrice(from, to) {
+  const a = partsOf(from), b = partsOf(to);
+  let sum = 0;
+  for (const p of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const n = (b[p] ?? 0) - (a[p] ?? 0);
+    sum += n * partPrice(p) * (n < 0 ? RESALE : 1);
+  }
+  return Math.round(sum);
+}
 
 export function modulesFor(hardpoint) {
   return Object.entries(MODULES).filter(([, m]) => m.kind === hardpoint.kind && m.size <= hardpoint.size);
@@ -140,7 +175,7 @@ export function validLoadout(l) {
 // Ship stats: hull base plus every fitted module (paired hardpoints count twice).
 export function shipStats(loadout) {
   const hull = HULLS[loadout.hull];
-  const s = { mass: hull.stats.mass, armor: hull.stats.armor, thrust: 0, damage: 0, shield: 0, sensors: 0, cargo: 0 };
+  const s = { mass: hull.stats.mass, armor: hull.stats.armor, thrust: 0, damage: 0, shield: 0, sensors: 0, cargo: hull.stats.cargo };
   for (const hp of hull.hardpoints) {
     const m = MODULES[loadout.modules[hp.id]];
     if (!m) continue;

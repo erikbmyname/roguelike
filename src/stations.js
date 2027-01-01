@@ -11,7 +11,7 @@
 // the job, with `days` it takes. Nothing else needs to know about it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { HULLS, validLoadout } from "./ships.js?v=28";
+import { HULLS, shipPrice, validLoadout } from "./ships.js?v=29";
 
 export const BERTHS = 4; // ships each station lets you keep
 export const MAX_DESIGNS = 6;
@@ -24,15 +24,19 @@ const copy = (o) => JSON.parse(JSON.stringify(o));
 // test(fleet, line). `design` and `count` say which pickers the line needs.
 export const STATION_CONDITIONS = {
   below: { label: "you have fewer than", design: true, count: true, test: (fleet, l) => fleet.count(l.design) < l.n },
+  rich: { label: "your money is at least", count: true, unit: ",000 cr", test: (fleet, l) => fleet.credits >= l.n * 1000 },
   lost: { label: "you lost a", design: true, test: (fleet, l) => (fleet.owed[l.design] ?? 0) > 0 },
 };
+
+export const designPrice = (design) => shipPrice(design.loadout);
 
 export const SERVICES = {
   build: {
     label: "build one", design: true,
-    possible: (fleet, station, line) => fleet.berthsUsed() < fleet.berths() && !!designOf(station, line.design),
+    possible: (fleet, station, line) => fleet.berthsUsed() < fleet.berths() && !!designOf(station, line.design) && designPrice(designOf(station, line.design)) <= fleet.credits,
     start(fleet, station, line) {
       const design = copy(designOf(station, line.design));
+      fleet.credits -= designPrice(design);
       if (fleet.owed[design.name]) fleet.owed[design.name]--;
       return { design, days: buildDays(design) };
     },

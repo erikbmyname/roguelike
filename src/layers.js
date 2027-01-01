@@ -3,13 +3,14 @@
 //
 // To add one, add it to LAYERS, then draw it where state.layers.<id> is on: see
 // drawShipsLayer (the maps) and drawMinimapMarker (the minimap) in main.js.
-import { el } from "./mind-ui.js?v=28";
+import { el } from "./mind-ui.js?v=29";
 
 // `on`: whether it starts on. `color` is its mark in the window, the same as on the maps.
 export const LAYERS = [
   { id: "ships", label: "Your ships", color: "#5affd0", on: false },
   { id: "stations", label: "Your stations", color: "#ffd84a", on: false },
   { id: "stars", label: "Stars", color: "#f0f0ff", on: true },
+  { id: "markets", label: "Markets (stars)", color: "#e0b060", on: false },
 ];
 
 const STORAGE_KEY = "space-roguelike:layers";

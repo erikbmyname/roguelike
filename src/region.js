@@ -5,10 +5,10 @@
 // a bright core, spiral arms, dusty gaps between them, and empty void outside. The same
 // field decides how many stars the star map places in each area (see galaxy.js), so a bright
 // region tile really is a crowded patch of the star map.
-import { fractalNoise } from "./noise.js?v=28";
-import { hash2, makeRng } from "./rng.js?v=28";
-import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=28";
-import { ChunkedMap } from "./chunks.js?v=28";
+import { fractalNoise } from "./noise.js?v=29";
+import { hash2, makeRng } from "./rng.js?v=29";
+import { TERRAIN, TERRAIN_BY_ID } from "./tiles.js?v=29";
+import { ChunkedMap } from "./chunks.js?v=29";
 
 export const SECTOR = 64; // star-map tiles per region tile, each way
 export const GALAXY_RADIUS = 110; // in region tiles
@@ -43,6 +43,17 @@ export function densityAt(seed, rx, ry) {
   const edge = r < 0.85 ? 1 : Math.max(0, 1 - (r - 0.85) / 0.35);
   const d = bulge + disk * (0.12 + 0.95 * arm) * (0.45 + 1.1 * clump) * edge;
   return Math.max(0.005, Math.min(1, d));
+}
+
+// Danger and pay rise toward the core, in four tiers. x, y are star-map tiles. Returns
+// { tier: 1-4, depth: 0-1 from the tier's outer edge to its inner one }.
+const TIER_EDGES = [1, 0.42, 0.3, 0.17, 0];
+export const TIER_NAMES = ["Outer arms", "Mid arms", "Inner arms", "The core"];
+export function dangerAt(x, y) {
+  const r = Math.hypot(x, y) / SECTOR / GALAXY_RADIUS;
+  const tier = r > TIER_EDGES[1] ? 1 : r > TIER_EDGES[2] ? 2 : r > TIER_EDGES[3] ? 3 : 4;
+  const [outer, inner] = [TIER_EDGES[tier - 1], TIER_EDGES[tier]];
+  return { tier, depth: Math.max(0, Math.min(1, (outer - r) / (outer - inner))) };
 }
 
 // A short description of where a region sits in the galaxy.
