@@ -4,8 +4,8 @@
 // A unit is { side, x, y, hull, shield, heat, range, speed, weapons, program, ... }. Each turn
 // it takes one decision, from its program (see rules.js) or from the player. `Units` keeps
 // ships in a coarse grid so looking for a target only checks nearby cells, never every ship.
-import { decide, lineText, lineName, LOW } from "./rules.js?v=30";
-import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=30";
+import { decide, lineText, lineName, LOW } from "./rules.js?v=31";
+import { shipStats, weaponsOf, defaultLoadout } from "./ships.js?v=31";
 
 export const MAX_HEAT = 10;
 export const COOLING = 2; // heat lost at the end of every turn
@@ -240,14 +240,18 @@ export function takeTurn(units, u, foe, decision) {
 
 // --- The player's fight ---------------------------------------------------------------
 
+// What a ship does when none of its rules apply.
+export const INSTINCT = { act: "approach", loop: 0, rule: null };
+
 export class Fight {
-  constructor(units, hero) {
+  // foes: the husks already awake, or null to wake the nearest.
+  constructor(units, hero, foes = null) {
     this.units = units;
     this.hero = hero;
-    this.foes = [];
+    this.foes = foes ?? [];
     this.history = []; // one entry per player turn, for the loss report
     this.over = null; // "won", "lost" or "escaped"
-    this.wake();
+    if (!foes) this.wake();
   }
 
   // Wakes sleeping husks near the hero: any within BUSY_RANGE, and the nearest within WAKE_RANGE
@@ -290,7 +294,7 @@ export class Fight {
     };
     const entry = {
       turn: this.history.length + 1,
-      hull: hero.hull, maxHull: hero.maxHull, heat: hero.heat, distance: distance(hero, foe),
+      hull: hero.hull, maxHull: hero.maxHull, heat: hero.heat, distance: distance(hero, foe), inRange: distance(hero, foe) <= hero.range,
       rule: decision?.rule ?? null, act: decision?.act ?? null, loop: decision?.loop ?? 0,
       line: decision?.rule != null ? lineText(hero.program, decision.rule) : null,
       // Low hull: did the line that ran answer it, or is there one it never got to?
@@ -320,20 +324,28 @@ export class Fight {
   }
 }
 
-// How a fight would go from here if the hero only followed its rules, closing in when none applies.
+// How a fight would go from here if the hero only followed its rules (or INSTINCT when none applies).
+// `sleepers` are husks that could wake and join in. With no foes, the nearest sleeper wakes first.
 // There are no dice, so this is what would happen. Returns { won, hull }: won is null if neither
 // side wins. Nothing you pass in is changed.
-export function forecast(hero, foes, walkable) {
+export function forecast(hero, foes, walkable, sleepers = []) {
   const units = new Units(walkable), me = { ...hero, asleep: false };
   units.add(me);
-  for (const f of foes) units.add({ ...f, seen: new Set() });
-  const fight = new Fight(units, me);
-  for (let i = 0; i < 80 && !fight.over; i++) fight.turn(fight.next() ?? (me.overheated ? null : { act: "approach", loop: 0 }));
+  const clone = (f) => { const c = { ...f, seen: new Set() }; units.add(c); return c; };
+  const awake = foes.map(clone);
+  sleepers.forEach(clone);
+  const fight = new Fight(units, me, awake.length ? awake : null);
+  for (let i = 0; i < 80 && !fight.over; i++) fight.turn(me.overheated ? null : fight.next() ?? INSTINCT);
   return { won: fight.over === "won" ? true : fight.over === "lost" ? false : null, hull: Math.ceil(me.hull) };
 }
 
-// The same for a sleeping husk, from where it would notice you.
-export const forecastAsleep = (hero, husk) => forecast({ ...hero, x: 0, y: 0 }, [{ ...husk, x: WAKE_RANGE, y: 0 }]);
+// The same for a sleeping husk, if you fly straight at it from where you are.
+export function forecastAsleep(hero, husk, walkable, sleepers = []) {
+  const d = Math.max(1, distance(hero, husk)), k = Math.min(1, WAKE_RANGE / d);
+  const at = { x: husk.x + Math.round((hero.x - husk.x) * k), y: husk.y + Math.round((hero.y - husk.y) * k) };
+  const heat = Math.max(0, hero.heat - COOLING * Math.ceil(Math.max(0, d - WAKE_RANGE))); // it cools on the way
+  return forecast({ ...hero, ...at, heat, overheated: false }, [{ ...husk, asleep: false }], walkable, sleepers.filter((u) => u !== husk));
+}
 
 // --- Why did I lose? ------------------------------------------------------------------
 
@@ -355,7 +367,8 @@ export function explainLoss(history) {
   history.forEach((h, i) => {
     if (h.shutdown) return;
     const next = history[i + 1];
-    if (h.overheated) add("overheat", h, h.taken + (next?.shutdown ? next.taken : 0));
+    if (h.act === "move" && h.inRange) add("idle", h, h.taken);
+    else if (h.overheated) add("overheat", h, h.taken + (next?.shutdown ? next.taken : 0));
     else if (!h.ok) add("wasted", h, h.taken);
     else if (h.hull / h.maxHull < LOW && (h.act === "fire" || h.act === "approach") && !h.forLowHull) add("lowhull", h, h.taken);
   });
@@ -365,6 +378,9 @@ export function explainLoss(history) {
     if (g.kind === "overheat") return { ...base,
       text: `${name} overheated the ship ${times(g.n)}, first on turn ${g.first.turn}. You sat out the next turn taking double damage, and it cost you ${g.cost}.`,
       fix: g.first.loop ? "Repeat fewer times, or put a rule above it that vents when heat is high." : "Put a rule above it that vents when heat is high, or vent by hand." };
+    if (g.kind === "idle") return { ...base,
+      text: `You moved by hand ${times(g.n)} with the enemy in range. Moving takes your whole turn, so you didn't shoot, and it cost you ${g.cost}.`,
+      fix: "Press Space to let your rules take a turn, or P to let them fight." };
     if (g.kind === "wasted") return { ...base,
       text: `${name} wasted a turn ${times(g.n)} (${g.why}), which cost you ${g.cost}.`,
       fix: g.why === "out of range" ? "Only fire when the enemy is in range." : g.why === "no weapons fitted" ? "Fit a weapon in the shipyard." : "Give the ship something else to do there." };

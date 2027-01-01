@@ -1,7 +1,7 @@
 // The station screen: its market, and what else you can do while docked. Prices are in goods.js, and
 // buying and selling in fleet.js.
-import { GOODS, MARKETS, role, held, costOf, incomeOf, money } from "./goods.js?v=30";
-import { el } from "./mind-ui.js?v=30";
+import { GOODS, MARKETS, role, held, costOf, incomeOf, money } from "./goods.js?v=31";
+import { el } from "./mind-ui.js?v=31";
 
 const NEARBY = 20; // stations compared for "best price elsewhere"
 const ROLE_TEXT = { makes: "makes it", wants: "wants it", takes: "" };

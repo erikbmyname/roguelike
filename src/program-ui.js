@@ -1,7 +1,7 @@
 // The editor for a self-flying ship's program, used for ships and for the designs in stations.
-import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, usedByProgram, tripLineText } from "./fleet.js?v=30";
-import { SHARDS, limitOf, roomFor } from "./rules.js?v=30";
-import { el, select } from "./mind-ui.js?v=30";
+import { TRIP_CONDITIONS, TRIP_ACTIONS, ORDERS, ELSE_ACTIONS, usedByProgram, tripLineText } from "./fleet.js?v=31";
+import { SHARDS, limitOf, roomFor } from "./rules.js?v=31";
+import { el, select } from "./mind-ui.js?v=31";
 
 export const options = (table) => Object.entries(table).map(([id, o]) => [id, o.label]);
 

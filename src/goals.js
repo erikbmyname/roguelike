@@ -2,7 +2,7 @@
 // met shows in the top bar, but they can be met in any order.
 //
 // Each `met` gets { fleet, progress }, as in main.js. Pure logic, no DOM.
-import { HULLS } from "./ships.js?v=30";
+import { HULLS } from "./ships.js?v=31";
 
 const cleared = (p) => Object.values(p.cleared).flatMap((system) => Object.values(system));
 const usesShards = (program) => program.rules.length > 0 || !!program.otherwise;

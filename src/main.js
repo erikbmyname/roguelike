@@ -1,23 +1,23 @@
-import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=30";
-import { StarSystem } from "./system.js?v=30";
-import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion, dangerAt, TIER_NAMES } from "./region.js?v=30";
-import { paintBody } from "./bodies.js?v=30";
-import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=30";
-import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=30";
-import { hashString } from "./rng.js?v=30";
-import { BUILD } from "./build.js?v=30";
-import { composeShip, shipStats, defaultLoadout, HULLS, SHIP_DETAIL } from "./ships.js?v=30";
-import { createShipyard } from "./shipyard.js?v=30";
-import { SHARDS, ACTIONS, lineName } from "./rules.js?v=30";
-import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING, TIER_HULLS, BUSY_RANGE, forecast, forecastAsleep } from "./combat.js?v=30";
-import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=30";
-import { Fleet, TICKS, DAY } from "./fleet.js?v=30";
-import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=30";
-import { GOODS, MARKETS, held as heldCargo, money } from "./goods.js?v=30";
-import { nextGoal, checkGoals } from "./goals.js?v=30";
-import { createDockScreen } from "./dock-ui.js?v=30";
-import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=30";
-import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=30";
+import { Galaxy, generateTile, starInCell, nebulaAround, CHUNK_SIZE, STAR_CELL } from "./galaxy.js?v=31";
+import { StarSystem } from "./system.js?v=31";
+import { RegionMap, SECTOR, GALAXY_RADIUS, densityAt, describeRegion, dangerAt, TIER_NAMES } from "./region.js?v=31";
+import { paintBody } from "./bodies.js?v=31";
+import { TERRAIN, TERRAIN_BY_ID, STAR_COLORS, STAR_SIZES } from "./tiles.js?v=31";
+import { buildSprites, facingFor, SPRITE_SIZE } from "./sprites.js?v=31";
+import { hashString } from "./rng.js?v=31";
+import { BUILD } from "./build.js?v=31";
+import { composeShip, shipStats, defaultLoadout, HULLS, SHIP_DETAIL } from "./ships.js?v=31";
+import { createShipyard } from "./shipyard.js?v=31";
+import { SHARDS, ACTIONS, lineName } from "./rules.js?v=31";
+import { Units, Fight, heroUnit, huskUnit, distance, WAKE_RANGE, COOLING, TIER_HULLS, BUSY_RANGE, forecast, forecastAsleep, INSTINCT } from "./combat.js?v=31";
+import { huskPosts, huskMind, shardFrom, buildHuskSprites, SHARD_COLORS } from "./husks.js?v=31";
+import { Fleet, TICKS, DAY } from "./fleet.js?v=31";
+import { createFleetScreen, loadFleet, saveFleet } from "./fleet-ui.js?v=31";
+import { GOODS, MARKETS, held as heldCargo, money } from "./goods.js?v=31";
+import { nextGoal, checkGoals } from "./goals.js?v=31";
+import { createDockScreen } from "./dock-ui.js?v=31";
+import { LAYERS, loadLayers, saveLayers, createLayerWindow } from "./layers.js?v=31";
+import { createMindEditor, createFightPanel, createLossReport, loadProgress, saveProgress } from "./mind-ui.js?v=31";
 
 // The game has nested screens: the galactic regional map, the star map of any sector, and
 // the solar system of any star (later: planet surfaces and station decks inside those). Flying over something you can
@@ -42,7 +42,7 @@ const mindEditor = createMindEditor(document.getElementById("mind"));
 const lossReport = createLossReport(document.getElementById("report"));
 const fightPanel = createFightPanel(document.getElementById("fight"), {
   think: () => followMind(),
-  auto: () => setAuto(!state.auto),
+  auto: () => chooseAuto(),
   act: (id) => fightTurn({ act: id, loop: 0 }),
   edit: () => openMind(),
 });
@@ -545,34 +545,36 @@ function lookForHusks() {
   units.add(hero);
   state.fight = new Fight(units, hero);
   state.warned = false;
-  state.fightStatus = state.fight.next() ? "Press Space to follow your mind, or act by hand." : "Your mind has no rule for this yet. Move closer by hand.";
+  state.fightAt = performance.now();
+  const auto = !state.progress.handFly && oddsNow().won;
+  state.fightStatus = auto ? "Your rules take over. Press P to stop them, or move to fly by hand." : "Press Space to follow your mind for a turn, P to let it fight, or act by hand.";
+  if (auto) setAuto(true);
   document.body.classList.add("fighting");
   message(`${noticed.length > 1 ? `${noticed.length} husks wake: drones` : "A husk wakes: a drone"} still running on a dead machine's shards.`);
 }
 
-// Space: let the mind take the turn. If no rule applies it hands you the controls instead,
-// and no time passes. Returns whether a turn was played.
+// Space: let the mind take the turn. If no rule applies the ship closes in.
 function followMind() {
   const { fight } = state;
-  if (!fight || panelOpen()) return false;
-  const next = fight.next();
-  if (!next && !fight.hero.overheated) {
-    state.fightStatus = "No rule applies here. Take over: move or act by hand.";
-    setAuto(false);
-    render();
-    return false;
-  }
-  fightTurn(next);
-  return true;
+  if (fight && !panelOpen()) fightTurn(fight.next() ?? INSTINCT);
 }
+
+// Turning auto on or off in a fight also decides how the next ones start.
+function chooseAuto() {
+  state.progress.handFly = state.auto;
+  saveProgress(state.progress);
+  setAuto(!state.auto);
+}
+
+// A key or tap meant for flying, just as a husk wakes, shouldn't cost you a turn.
+const justWoke = () => state.fight && performance.now() - state.fightAt < 600;
 
 let autoTimer = null;
 function setAuto(on) {
   clearInterval(autoTimer);
   state.auto = on && !!state.fight;
   if (state.auto) {
-    autoTimer = setInterval(() => { if (!panelOpen()) followMind(); }, 450);
-    followMind();
+    autoTimer = setInterval(followMind, 450);
   }
   render();
 }
@@ -583,7 +585,7 @@ function describeTurn(e) {
   const { decision: d, result: r } = e;
   if (r.shutdown) return mine ? "Your ship is shut down and cooling." : "The husk is shut down and cooling.";
   if (!d) return `${name} drift${mine ? "" : "s"}.`;
-  const by = mine && d.rule !== undefined ? `${lineName(d.rule)}: ` : "";
+  const by = !mine || d.rule === undefined ? "" : d.rule === null ? "No rule applies: " : `${lineName(d.rule)}: `;
   const verb = { fire: "fire", approach: "close in", retreat: "pull back", vent: "vent heat", brace: "brace", move: "move" }[d.act];
   const did = mine ? verb : { fire: "fires", approach: "closes in", retreat: "pulls back", vent: "vents heat", brace: "braces" }[d.act];
   const text = `${by}${name.toLowerCase()} ${did}${r.times > 1 ? ` x${r.times}` : ""}${r.dealt ? ` for ${r.dealt}` : ""}${r.ok ? "" : ` (${r.why})`}${r.overheated ? " and overheat" + (mine ? "" : "s") : ""}.`;
@@ -591,13 +593,19 @@ function describeTurn(e) {
 }
 
 // How the open fight would end if you followed the mind from here.
-const oddsNow = () => state.fight && !state.fight.over ? forecast(state.hero, state.fight.foes, state.units.walkable) : null;
+const sleepersNear = (p) => {
+  const out = [];
+  state.units.near(p.x, p.y, WAKE_RANGE * 2, (u) => { if (u !== state.hero && !state.fight?.foes.includes(u)) out.push(u); });
+  return out;
+};
+const oddsNow = () => state.fight && !state.fight.over ? forecast(state.hero, state.fight.foes, state.units.walkable, sleepersNear(state.hero)) : null;
 
-// How a fight with a sleeping husk would go: { won, hull }. Kept on the husk until you change.
+// How a fight with a sleeping husk would go if you flew straight at it: { won, hull }. Kept on the
+// husk until something changes.
 function oddsAgainst(u) {
-  const { hero, progress } = state, { rules, otherwise } = progress.mind;
-  const key = `${Math.ceil(hero.hull)}|${Math.floor(hero.shield)}|${hero.maxHull}|${u.maxHull}|${u.mind}|${JSON.stringify([rules, otherwise, hero.weapons])}`;
-  if (u.odds?.key !== key) u.odds = { key, ...forecastAsleep({ ...hero, hull: Math.ceil(hero.hull), shield: Math.floor(hero.shield), heat: 0, program: progress.mind }, u) };
+  const { hero, progress, player } = state, { rules, otherwise } = progress.mind;
+  const key = `${player.x},${player.y}|${state.units.all.size}|${Math.ceil(hero.hull)}|${Math.floor(hero.shield)}|${hero.heat}|${hero.maxHull}|${u.maxHull}|${u.mind}|${JSON.stringify([rules, otherwise, hero.weapons])}`;
+  if (u.odds?.key !== key) u.odds = { key, ...forecastAsleep({ ...hero, ...player, hull: Math.ceil(hero.hull), shield: Math.floor(hero.shield), program: progress.mind }, u, state.units.walkable, sleepersNear(u)) };
   return u.odds;
 }
 
@@ -606,6 +614,7 @@ function fightTurn(decision) {
   if (!fight || panelOpen()) return;
   // Taking over by hand stops auto.
   if (decision && decision.rule === undefined && state.auto) setAuto(false);
+  const byHand = decision && decision.rule === undefined, winning = byHand && oddsNow().won;
   const foesBefore = [...fight.foes];
   const events = fight.turn(hero.overheated ? null : decision);
   state.turn++;
@@ -617,6 +626,7 @@ function fightTurn(decision) {
   state.shots = events.filter((e) => e.decision?.act === "fire" && !e.result.shutdown && e.result.times)
     .map((e) => ({ from: { x: e.unit.x, y: e.unit.y }, to: { x: e.foe.x, y: e.foe.y }, dealt: e.result.dealt, mine: e.unit === hero, at: now }));
   for (const u of foesBefore) if (u.hull <= 0) wreckHusk(u);
+  if (winning && !fight.over && !oddsNow().won) state.fightStatus += " That turned a winning fight into a losing one.";
   // Auto hands back the controls once while there's still time to get away.
   if (state.auto && !fight.over && !state.warned && hero.hull < hero.maxHull * 0.6 && !oddsNow().won) {
     state.warned = true;
@@ -628,12 +638,18 @@ function fightTurn(decision) {
   render();
 }
 
+// Sleeping husks change with what you've found and destroyed, so the forecasts keep up.
+function settleHusks() {
+  for (const u of state.units.all) if (u !== state.hero && !state.fight?.foes.includes(u)) Object.assign(u, newHusk(u.id, u));
+}
+
 function wreckHusk(u) {
   const { progress } = state;
   const shard = shardFrom(u.mind, shardsFound(), huskSeed(u.id));
   clearedHere()[u.id] = [u.x, u.y, shard];
   state.wrecks.push({ id: u.id, x: u.x, y: u.y, shard });
   progress.kills++;
+  settleHusks();
   state.fleet.stats.tier = Math.max(state.fleet.stats.tier ?? 0, dangerHere().tier);
   saveProgress(progress);
   message("The husk breaks apart. A shard still glows in its wreck. Fly onto it to salvage it.");
@@ -1030,7 +1046,7 @@ const SHOT_MS = 380;
 // The square a sleeping husk will notice you in, and how the fight would go.
 function drawReach(u, x, y, tile) {
   const odds = oddsAgainst(u), share = odds.hull / state.hero.maxHull;
-  const [color, text] = !odds.won ? ["#ff5a4a", "you'd lose"] : share < 0.4 ? ["#ffb040", "close fight"] : ["#7fe08a", "you'd win"];
+  const [color, text] = !odds.won ? ["#ff5a4a", "your rules lose"] : share < 0.4 ? ["#ffb040", "close fight"] : ["#7fe08a", "your rules win"];
   const r = (WAKE_RANGE + 0.5) * tile;
   ctx.save();
   ctx.strokeStyle = color;
@@ -1642,7 +1658,7 @@ window.addEventListener("keydown", (e) => {
   if (dir && !(e.ctrlKey || e.metaKey || e.altKey)) {
     e.preventDefault();
     // In a fight every key press is one turn, so holding a key can't throw turns away.
-    if (state.fight) { if (!e.repeat) step(...dir); return; }
+    if (state.fight) { if (!e.repeat && !justWoke()) step(...dir); return; }
     if (e.repeat || held.has(id)) return;
     held.set(id, dir);
     if (moveTimer === null) {
@@ -1656,7 +1672,7 @@ window.addEventListener("keydown", (e) => {
   if (state.fight) {
     const act = Object.keys(ACTIONS)[Number(e.key) - 1];
     if (e.key === " ") { e.preventDefault(); if (!e.repeat) followMind(); return; }
-    if (e.key === "p") return setAuto(!state.auto);
+    if (e.key === "p") return chooseAuto();
     if (act) { if (!e.repeat) fightTurn({ act, loop: 0 }); return; }
   }
   const layer = !state.system && LAYERS[Number(e.key) - 1];
@@ -1688,6 +1704,7 @@ window.addEventListener("blur", () => { held.clear(); stopMoving(); state.cruise
 // anything closer to straight across or up/down moves straight. Clicks on the ship itself
 // do nothing.
 canvas.addEventListener("pointerdown", (e) => {
+  if (justWoke()) return;
   const r = canvas.getBoundingClientRect();
   const t = ((SPRITE_SIZE * state.zoom) / 2) * (r.width / canvas.width);
   const shift = viewShift();
@@ -1696,7 +1713,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (Math.hypot(dx, dy) < t) return;
   // In a fight, tapping your target fires at it.
   const foe = state.fight?.target;
-  if (foe && Math.hypot(dx / (2 * t) - (foe.x - state.player.x), dy / (2 * t) - (foe.y - state.player.y)) < 0.8) return fightTurn({ act: "fire", loop: 0 });
+  if (foe && Math.hypot(dx / (2 * t) - (foe.x - state.player.x), dy / (2 * t) - (foe.y - state.player.y)) < 1.6) return fightTurn({ act: "fire", loop: 0 });
   const slice = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)); // -4..4, 0 = east
   const a = (slice * Math.PI) / 4;
   step(Math.round(Math.cos(a)), Math.round(Math.sin(a)));

@@ -175,13 +175,15 @@ one kind of thinking. Husks (red dots on a system's minimap) are drones still ru
 - You start with one **IF**. The first husk's wreck holds an **ELSE** and the next new kind is a
   **LOOP**. After that, wrecks hold more IFs and LOOPs, and each one raises the limit for
   every program. Fly onto a wreck and press Enter.
-- **In a fight** one key press is one turn. Space follows the mind, `P` runs it automatically,
-  and movement keys or `1`-`5` take over by hand. If no rule applies, control comes back to you.
+- **In a fight** one key press is one turn. Your rules take over by themselves when they'd win. `P` stops or
+  starts that, and the game remembers which you prefer. Space plays one turn of your rules, and if none applies the
+  ship closes in. Movement keys or `1`-`5` take over by hand, but moving takes your whole turn, so you don't shoot.
 - **Heat:** firing adds 3 and ships cool by 2 a turn. Each LOOP repeat adds 1 more than the last.
   At 10 the ship overheats: it loses its next turn, drops its shields and takes double damage.
 - **The forecast:** combat has no dice, so the game works out how a fight would end if you followed your
-  rules. Sleeping husks show it in a dashed square, which is where they notice you: green means you'd win, amber that
-  it's close, red that you'd lose. The fight panel updates it every turn, and auto stops once if you're losing.
+  rules. Sleeping husks show it in a dashed square, which is where they notice you: green means your rules win, amber that
+  it's close, red that they lose. It counts your heat, the asteroids in the way and the husks nearby. The fight panel
+  updates it every turn, warns when a move by hand loses a fight you were winning, and auto stops once if you're losing.
 - **Getting away:** retreat (3), and vent (4) when heat reaches 7, until you're more than 13 tiles off.
 - **Husks wake one at a time**, unless you come within 5 tiles of another.
 - You see each of a husk's rules once it has used it.

@@ -11,7 +11,7 @@
 // the job, with `days` it takes. Nothing else needs to know about it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { HULLS, shipPrice, validLoadout } from "./ships.js?v=30";
+import { HULLS, shipPrice, validLoadout } from "./ships.js?v=31";
 
 export const BERTHS = 4; // ships each station lets you keep
 export const MAX_DESIGNS = 6;

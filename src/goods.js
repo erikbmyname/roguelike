@@ -5,8 +5,8 @@
 // recent trades have pushed it. Pressure is the only thing stored, and only where someone traded.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { hash2 } from "./rng.js?v=30";
-import { TERRAIN } from "./tiles.js?v=30";
+import { hash2 } from "./rng.js?v=31";
+import { TERRAIN } from "./tiles.js?v=31";
 
 export const GOODS = {
   ice: { name: "Ice", base: 10, color: "#b8e0f0" },

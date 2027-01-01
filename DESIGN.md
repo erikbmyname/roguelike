@@ -278,6 +278,7 @@ One pass per prompt. Reported bugs come first in any pass. Tune-ups add no new s
 - [x] **Pass 1, Trade** (Build 29): money, goods, markets, cargo, mining, paid shipyard and building, the trade order, danger
   tiers, goals, and a readable top bar.
 - [x] **Fixes** (Build 30): weaker husks everywhere, fight forecasts, one husk waking at a time, faster repairs in flight.
+- [x] **Fixes** (Build 31): fights your rules win play themselves, and the forecast counts heat, terrain and neighbours.
 - [ ] **Pass 2, Danger on the road:** raiders on routes, the patrol and escort orders, ships on their own fight with
   the real combat engine, modules as loot.
 - [ ] **Pass 3, Tune-up:** split up `main.js`, profile with 100 ships, go through every screen on a phone, balance
@@ -296,6 +297,8 @@ One pass per prompt. Reported bugs come first in any pass. Tune-ups add no new s
 Newest first. Erikbee's own are marked (E).
 
 - Claude designs, commits to main, and summarizes each pass. (E, 2027-01-01)
+- A fight your rules would win plays itself unless you turn that off, and a ship with no rule that applies closes in.
+  The forecast is about your rules, so it says "your rules win", and following them has to keep that promise. (Build 31)
 - Husks were overtuned in general, so they were weakened across all tiers. (E, Build 30)
 - No fuel, no stale prices, no dice in combat. Husks scale with depth and not with your hull.
 - A new galaxy starts you in a Scout. Shards carry over, ships and money don't.

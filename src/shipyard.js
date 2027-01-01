@@ -1,8 +1,8 @@
 // The shipyard: a panel over the game where you pick a hull and a module for every hardpoint,
 // with a live preview in all 8 facings and the ship's stats. Parts are bought at a
 // station. Anywhere else it's for planning. Each ship's loadout is saved with the fleet.
-import { HULLS, MODULES, modulesFor, modulePrice, refitPrice, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=30";
-import { money } from "./goods.js?v=30";
+import { HULLS, MODULES, modulesFor, modulePrice, refitPrice, defaultLoadout, validLoadout, shipStats, composeShip } from "./ships.js?v=31";
+import { money } from "./goods.js?v=31";
 
 const STAT_LABELS = [
   ["mass", "Mass", "t"],

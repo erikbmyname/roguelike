@@ -13,15 +13,15 @@
 // in between is worked out when something wants to draw it.
 //
 // Pure logic, no DOM, so tests run it in Node.
-import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=30";
-import { StarSystem } from "./system.js?v=30";
-import { huskPosts } from "./husks.js?v=30";
-import { TERRAIN } from "./tiles.js?v=30";
-import { hash2 } from "./rng.js?v=30";
-import { dangerAt } from "./region.js?v=30";
-import { GOODS, MARKETS, FEE, marketKind, priceAt, sells, costOf, incomeOf, affordable, push, pressureNow, held, cargoText, validCargo, money } from "./goods.js?v=30";
-import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=30";
-import { SERVICES, BERTHS, MAX_DESIGNS, planFor, designPrice, replaces, newStation, validStation, designOf } from "./stations.js?v=30";
+import { starInCell, starCellAt, STAR_CELL, Galaxy } from "./galaxy.js?v=31";
+import { StarSystem } from "./system.js?v=31";
+import { huskPosts } from "./husks.js?v=31";
+import { TERRAIN } from "./tiles.js?v=31";
+import { hash2 } from "./rng.js?v=31";
+import { dangerAt } from "./region.js?v=31";
+import { GOODS, MARKETS, FEE, marketKind, priceAt, sells, costOf, incomeOf, affordable, push, pressureNow, held, cargoText, validCargo, money } from "./goods.js?v=31";
+import { shipStats, validLoadout, defaultLoadout } from "./ships.js?v=31";
+import { SERVICES, BERTHS, MAX_DESIGNS, planFor, designPrice, replaces, newStation, validStation, designOf } from "./stations.js?v=31";
 
 export const DAY = 10; // clock ticks
 // What the player's own movement costs, per tile.

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { decide, validMind, roomFor, usedShards, startingMind } from "../src/rules.js";
-import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance, forecast, forecastAsleep, TIER_HULLS } from "../src/combat.js";
+import { Units, Fight, heroUnit, huskUnit, takeTurn, explainLoss, distance, forecast, forecastAsleep, INSTINCT, TIER_HULLS } from "../src/combat.js";
 import { defaultLoadout } from "../src/ships.js";
 import { huskMind, shardFrom, huskPosts } from "../src/husks.js";
 import { StarSystem } from "../src/system.js";
@@ -185,4 +185,31 @@ test("husks wake one at a time unless you get very close", () => {
   for (const x of [-9, 8]) units.add(huskUnit("scout", "doubting", 0, { x, y: 0 }));
   const f = new Fight(units, hero);
   assert.deepEqual(f.foes.map((u) => u.x), [8]);
+});
+
+test("a sleeping husk's forecast is the fight you get, with the walls and neighbours that are there", () => {
+  const program = mind([IF("in_range", "fire")]);
+  const walkable = (x, y) => !(x === 4 && y > -3 && y < 3);
+  for (const [hx, hy] of [[14, 0], [10, 10], [13, 5]]) for (const neighbour of [null, { x: hx + 3, y: hy + 2 }]) {
+    const units = new Units(walkable), hero = heroUnit(defaultLoadout("scout"), program, { x: 0, y: 0 });
+    const husk = huskUnit("scout", "obsessed", 1, { x: hx, y: hy }), sleepers = [husk];
+    if (neighbour) sleepers.push(huskUnit("scout", "doubting", 1, neighbour));
+    for (const u of [hero, ...sleepers]) units.add(u);
+    const before = JSON.stringify([hero, sleepers]), odds = forecastAsleep(hero, husk, walkable, sleepers);
+    assert.equal(JSON.stringify([hero, sleepers]), before);
+    // Fly straight at it, until it's as close as the forecast assumed.
+    const k = Math.min(1, 9 / distance(hero, husk));
+    units.move(hero, hx + Math.round(-hx * k), hy + Math.round(-hy * k));
+    husk.asleep = false;
+    const f = new Fight(units, hero, [husk]);
+    for (let i = 0; i < 80 && !f.over; i++) f.turn(hero.overheated ? null : f.next() ?? INSTINCT);
+    assert.deepEqual({ won: f.over === "won" ? true : f.over === "lost" ? false : null, hull: Math.ceil(hero.hull) }, odds);
+  }
+});
+
+test("the loss report says when moving by hand cost you the fight", () => {
+  const f = fight(mind([IF("in_range", "fire")]), { at: { x: 4, y: 0 } });
+  for (let i = 0; i < 80 && !f.over; i++) f.turn({ act: "move", loop: 0, dir: [0, i % 2 ? 1 : -1] });
+  assert.equal(f.over, "lost");
+  assert.match(JSON.stringify(explainLoss(f.history)), /moved by hand/);
 });

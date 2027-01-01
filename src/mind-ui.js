@@ -1,11 +1,12 @@
 // The screens for ship minds and combat: the rule editor, the panel shown during a fight,
 // and the report after a loss. Each takes data and callbacks; the game itself is in main.js.
-import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=30";
-import { distance, explainLoss, SIGHT } from "./combat.js?v=30";
+import { SHARDS, CONDITIONS, ACTIONS, LOOP_COUNTS, startingMind, validMind, usedShards, roomFor, limitOf, lineText, lineName } from "./rules.js?v=31";
+import { distance, explainLoss, SIGHT } from "./combat.js?v=31";
 
 const STORAGE_KEY = "space-roguelike:mind";
 
-// What's kept in the browser: { mind, kills, seed, cleared }. `cleared` belongs to one galaxy
+// What's kept in the browser: { mind, kills, seed, cleared, handFly }. `handFly`: fights don't
+// start on auto. `cleared` belongs to one galaxy
 // (`seed`): { star seed: { husk id: null once salvaged, or its wreck [x, y, shard] } }.
 export function loadProgress() {
   let saved = null;
@@ -15,7 +16,7 @@ export function loadProgress() {
     // Unreadable or blocked storage: start fresh.
   }
   const cleared = saved?.cleared && typeof saved.cleared === "object" ? saved.cleared : {};
-  return { mind: validMind(saved?.mind), kills: Math.max(0, Math.floor(Number(saved?.kills)) || 0), seed: saved?.seed ?? null, cleared };
+  return { mind: validMind(saved?.mind), kills: Math.max(0, Math.floor(Number(saved?.kills)) || 0), seed: saved?.seed ?? null, cleared, handFly: !!saved?.handFly };
 }
 
 export function saveProgress(p) {
@@ -199,16 +200,14 @@ export function createFightPanel(root, on) {
           program(foe.program, { known: foe.seen }),
           fight.foes.length > 1 ? el("div", {}, `${fight.foes.length} husks are awake`) : null) : null,
         el("div.fight-status", {}, status),
-        odds ? el(`div.odds${odds.won ? "" : ".bad"}`, {}, odds.won ? `${next || hero.overheated ? "Your" : "Close in by hand (2), and your"} rules win this with ${odds.hull} hull left.`
+        odds ? el(`div.odds${odds.won ? "" : ".bad"}`, {}, odds.won ? `Your rules win this with ${odds.hull} hull left. Flying by hand can change that.`
           : `Your rules ${odds.won === false ? "lose" : "don't win"} this. Change them (T), or retreat (3) until you're more than ${SIGHT} tiles away.`) : null,
         el("div.fight-buttons", {},
-          button("button.think", { onclick: on.think }, hero.overheated ? "Wait it out (Space)" : next ? "Follow the mind (Space)" : "No rule applies"),
+          button("button.think", { onclick: on.think }, hero.overheated ? "Wait it out (Space)" : next ? "Follow the mind (Space)" : "No rule applies: close in (Space)"),
           button(`button${auto ? ".on" : ""}`, { onclick: on.auto }, auto ? "Stop auto (P)" : "Auto (P)"),
           button("button", { onclick: on.edit }, "Edit rules (T)")),
         el("div.fight-buttons", {}, el("span", {}, "By hand:"),
           ...Object.entries(ACTIONS).map(([id, a], i) => button("button", { title: a.hint, onclick: () => on.act(id) }, `${i + 1} ${a.label}`))));
-      // An idle mind can't act: the button only explains why.
-      if (!next && !hero.overheated) root.querySelector(".think").classList.add("idle");
     },
   };
 }
